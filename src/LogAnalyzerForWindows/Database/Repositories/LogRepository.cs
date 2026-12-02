@@ -7,27 +7,79 @@ namespace LogAnalyzerForWindows.Database.Repositories;
 internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> contextFactory, TimeProvider timeProvider)
     : ILogRepository
 {
-    public async Task<int> SaveLogsAsync(IEnumerable<LogEntry> logs, string sessionId)
+    public async Task<int> SaveLogsAsync(
+        IEnumerable<LogEntry> logs,
+        string sessionId,
+        CancellationToken cancellationToken = default)
     {
-        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-        await using (context)
+        var createdAt = timeProvider.GetUtcNow().UtcDateTime;
+        var entities = logs.Select(log => new LogEntryEntity
         {
-            var createdAt = timeProvider.GetUtcNow().UtcDateTime;
-            var entities = logs.Select(log => new LogEntryEntity
-            {
-                RecordId = log.RecordId,
-                LogName = log.LogName,
-                Timestamp = log.Timestamp,
-                Level = log.Level,
-                Message = log.Message,
-                EventId = log.EventId,
-                Source = log.Source,
-                CreatedAt = createdAt,
-                SessionId = sessionId
-            }).ToList();
+            RecordId = log.RecordId,
+            LogName = log.LogName,
+            Timestamp = log.Timestamp,
+            Level = log.Level,
+            Message = log.Message,
+            EventId = log.EventId,
+            Source = log.Source,
+            Computer = log.Computer,
+            Fingerprint = log.Fingerprint ?? EventFingerprint.Compute(log.LogName, log.Source, log.EventId, log.Message),
+            EventDataJson = log.EventDataJson,
+            Details = log.Xml is null ? null : new LogEntryDetails { Xml = log.Xml },
+            CreatedAt = createdAt,
+            SessionId = sessionId
+        }).ToList();
 
-            await context.LogEntries.AddRangeAsync(entities).ConfigureAwait(false);
-            return await context.SaveChangesAsync().ConfigureAwait(false);
+        if (entities.Count == 0)
+        {
+            return 0;
+        }
+
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            // One transaction: the entries, their details and the first-seen records are stored together.
+            var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using (transaction.ConfigureAwait(false))
+            {
+                context.LogEntries.AddRange(entities);
+                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                await RecordSeenEventTypesAsync(context, entities, cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return entities.Count;
+    }
+
+    /// <summary>
+    /// Extends the first/last-seen range of each kind of event in <paramref name="entities"/>.
+    /// </summary>
+    private async Task RecordSeenEventTypesAsync(
+        LogAnalyzerDbContext context,
+        List<LogEntryEntity> entities,
+        CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetLocalNow().DateTime;
+        var seenTypes = entities
+            .GroupBy(e => e.Fingerprint!, StringComparer.Ordinal)
+            .Select(g => (
+                Fingerprint: g.Key,
+                FirstSeen: g.Min(e => e.Timestamp ?? now),
+                LastSeen: g.Max(e => e.Timestamp ?? now)));
+
+        foreach (var (fingerprint, firstSeen, lastSeen) in seenTypes)
+        {
+            // Parameterized; dates are bound in the same text format EF Core stores them in, so min/max compare correctly.
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO "SeenEventTypes" ("Fingerprint", "FirstSeen", "LastSeen")
+                 VALUES ({fingerprint}, {firstSeen}, {lastSeen})
+                 ON CONFLICT ("Fingerprint") DO UPDATE SET
+                     "FirstSeen" = min("FirstSeen", excluded."FirstSeen"),
+                     "LastSeen" = max("LastSeen", excluded."LastSeen")
+                 """,
+                cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -58,13 +110,17 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                 .Take(pageSize)
                 .Select(e => new LogEntry
                 {
+                    Id = e.Id,
                     RecordId = e.RecordId,
                     LogName = e.LogName,
                     Timestamp = e.Timestamp,
                     Level = e.Level,
                     Message = e.Message,
                     EventId = e.EventId,
-                    Source = e.Source
+                    Source = e.Source,
+                    Computer = e.Computer,
+                    Fingerprint = e.Fingerprint,
+                    EventDataJson = e.EventDataJson
                 })
                 .ToListAsync().ConfigureAwait(false);
 
@@ -100,13 +156,17 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                 .OrderBy(e => e.Timestamp)
                 .Select(e => new LogEntry
                 {
+                    Id = e.Id,
                     RecordId = e.RecordId,
                     LogName = e.LogName,
                     Timestamp = e.Timestamp,
                     Level = e.Level,
                     Message = e.Message,
                     EventId = e.EventId,
-                    Source = e.Source
+                    Source = e.Source,
+                    Computer = e.Computer,
+                    Fingerprint = e.Fingerprint,
+                    EventDataJson = e.EventDataJson
                 })
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);

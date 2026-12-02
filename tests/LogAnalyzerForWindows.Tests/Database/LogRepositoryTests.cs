@@ -18,7 +18,7 @@ public sealed class LogRepositoryTests
         var repository = database.CreateRepository(new FakeTimeProvider(now));
 
         // Act
-        await repository.SaveLogsAsync(TestLogs.Entries(2), "Session_A");
+        await repository.SaveLogsAsync(TestLogs.Entries(2), "Session_A", Ct);
 
         // Assert
         await using var context = await database.Factory.CreateDbContextAsync(Ct);
@@ -32,7 +32,7 @@ public sealed class LogRepositoryTests
         // Arrange
         using var database = await TempSqliteDatabase.CreateMigratedAsync();
         var repository = database.CreateRepository();
-        await repository.SaveLogsAsync([TestLogs.Entry(42)], "Session_A");
+        await repository.SaveLogsAsync([TestLogs.Entry(42)], "Session_A", Ct);
 
         // Act
         var (logs, _) = await repository.GetLogsAsync(1, 10);
@@ -60,7 +60,7 @@ public sealed class LogRepositoryTests
                 TestLogs.Entry(4, message: "filename.txt"),
                 TestLogs.Entry(5, message: @"C:\Windows")
             ],
-            "Session_A");
+            "Session_A", Ct);
 
         // Act
         var (logs, total) = await repository.GetLogsAsync(1, 10, searchText: search);
@@ -76,7 +76,7 @@ public sealed class LogRepositoryTests
         // Arrange
         using var database = await TempSqliteDatabase.CreateMigratedAsync();
         var repository = database.CreateRepository();
-        await repository.SaveLogsAsync(TestLogs.Entries(5), "Session_A");
+        await repository.SaveLogsAsync(TestLogs.Entries(5), "Session_A", Ct);
 
         // Act
         var (logs, total) = await repository.GetLogsAsync(pageNumber: 2, pageSize: 2);
@@ -92,8 +92,8 @@ public sealed class LogRepositoryTests
         // Arrange
         using var database = await TempSqliteDatabase.CreateMigratedAsync();
         var repository = database.CreateRepository();
-        await repository.SaveLogsAsync([TestLogs.Entry(3), TestLogs.Entry(1), TestLogs.Entry(2)], "Session_A");
-        await repository.SaveLogsAsync([TestLogs.Entry(10)], "Session_B");
+        await repository.SaveLogsAsync([TestLogs.Entry(3), TestLogs.Entry(1), TestLogs.Entry(2)], "Session_A", Ct);
+        await repository.SaveLogsAsync([TestLogs.Entry(10)], "Session_B", Ct);
 
         // Act
         var logs = await repository.GetSessionLogsAsync("Session_A", Ct);
@@ -117,7 +117,7 @@ public sealed class LogRepositoryTests
                 TestLogs.Entry(5, "AuditFailure"),
                 TestLogs.Entry(6, "Other")
             ],
-            "Session_A");
+            "Session_A", Ct);
 
         // Act
         var stats = await repository.GetDetailedStatisticsAsync("Session_A", cancellationToken: Ct);
@@ -137,8 +137,8 @@ public sealed class LogRepositoryTests
         // Arrange
         using var database = await TempSqliteDatabase.CreateMigratedAsync();
         var repository = database.CreateRepository();
-        await repository.SaveLogsAsync(TestLogs.Entries(3), "Session_A");
-        await repository.SaveLogsAsync(TestLogs.Entries(2), "Session_B");
+        await repository.SaveLogsAsync(TestLogs.Entries(3), "Session_A", Ct);
+        await repository.SaveLogsAsync(TestLogs.Entries(2), "Session_B", Ct);
 
         // Act
         var deleted = await repository.DeleteSessionAsync("Session_A");

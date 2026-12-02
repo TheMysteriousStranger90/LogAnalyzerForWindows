@@ -12,4 +12,8 @@ internal sealed class LogEntryEntity
     public string? Source { get; set; }
     public DateTime CreatedAt { get; set; }
     public string? SessionId { get; set; }
+    public string? Computer { get; set; }
+    public string? Fingerprint { get; set; }
+    public string? EventDataJson { get; set; }
+    public LogEntryDetails? Details { get; set; }
 }

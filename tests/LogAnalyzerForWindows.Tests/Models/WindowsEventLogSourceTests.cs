@@ -101,6 +101,9 @@ public sealed class WindowsEventLogSourceTests
             Assert.Equal("Information", entry.Level);
             Assert.Equal("System", entry.LogName);
             Assert.NotNull(entry.RecordId);
+            Assert.StartsWith("<Event ", entry.Xml, StringComparison.Ordinal);
+            Assert.Equal(16, entry.Fingerprint?.Length);
+            Assert.False(string.IsNullOrEmpty(entry.Computer));
         });
         Assert.Equal(received.Count, received.Select(e => e.RecordId).Distinct().Count());
     }

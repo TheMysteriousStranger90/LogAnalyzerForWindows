@@ -82,7 +82,8 @@ public sealed class DatabaseInitializerTests
         Assert.Contains("IX_LogEntries_SessionId_Timestamp", indexes);
         Assert.Contains("IX_LogEntries_Level_Timestamp", indexes);
         Assert.Contains("IX_LogEntries_CreatedAt", indexes);
-        Assert.Equal(10, indexes.Count);
+        Assert.Contains("IX_LogEntries_Fingerprint", indexes);
+        Assert.Equal(12, indexes.Count); // 10 from the first migrations + 2 fingerprint indexes
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class DatabaseInitializerTests
     {
         // Arrange
         using var database = await TempSqliteDatabase.CreateMigratedAsync();
-        await database.CreateRepository().SaveLogsAsync(TestLogs.Entries(3), "Session_A");
+        await database.CreateRepository().SaveLogsAsync(TestLogs.Entries(3), "Session_A", TestContext.Current.CancellationToken);
 
         // Act
         await database.CreateInitializer().InitializeAsync(TestContext.Current.CancellationToken);

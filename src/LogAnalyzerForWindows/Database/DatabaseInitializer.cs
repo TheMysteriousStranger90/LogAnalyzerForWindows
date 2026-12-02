@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using LogAnalyzerForWindows.Models;
 
 namespace LogAnalyzerForWindows.Database;
 
@@ -15,6 +16,7 @@ internal sealed partial class DatabaseInitializer(
     internal const string LegacyBaselineMigrationId = "20260203190033_Initial";
 
     private const string LogEntriesTable = "LogEntries";
+    private const int BackfillBatchSize = 1000;
 
     /// <summary>
     /// Indexes created by the Initial migration. Databases created by <c>EnsureCreated</c> before 2026-02-03
@@ -41,7 +43,62 @@ internal sealed partial class DatabaseInitializer(
         {
             await BaselineLegacyDatabaseAsync(context, cancellationToken).ConfigureAwait(false);
             await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            await BackfillFingerprintsAsync(context, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Computes fingerprints for entries stored before fingerprints existed, and records when each kind of event
+    /// was first seen. Runs once in practice: afterwards every stored entry has a fingerprint.
+    /// </summary>
+    private async Task BackfillFingerprintsAsync(LogAnalyzerDbContext context, CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await context.LogEntries
+                .AsTracking()
+                .Where(e => e.Fingerprint == null)
+                .OrderBy(e => e.Id)
+                .Take(BackfillBatchSize)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var entry in batch)
+            {
+                entry.Fingerprint = EventFingerprint.Compute(entry.LogName, entry.Source, entry.EventId, entry.Message);
+            }
+
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            context.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+
+        if (total == 0)
+        {
+            return;
+        }
+
+        // Entries stored by older versions were all read on this computer.
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO "SeenEventTypes" ("Fingerprint", "FirstSeen", "LastSeen")
+            SELECT "Fingerprint", MIN("Timestamp"), MAX("Timestamp")
+            FROM "LogEntries"
+            WHERE "Fingerprint" IS NOT NULL AND "Timestamp" IS NOT NULL
+            GROUP BY "Fingerprint"
+            ON CONFLICT ("Fingerprint") DO UPDATE SET
+                "FirstSeen" = min("FirstSeen", excluded."FirstSeen"),
+                "LastSeen" = max("LastSeen", excluded."LastSeen")
+            """,
+            cancellationToken).ConfigureAwait(false);
+
+        LogFingerprintsBackfilled(logger, total);
     }
 
     private async Task BaselineLegacyDatabaseAsync(LogAnalyzerDbContext context, CancellationToken cancellationToken)
@@ -98,4 +155,7 @@ internal sealed partial class DatabaseInitializer(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Database without migrations history found; baselining it to migration {MigrationId}")]
     private static partial void LogBaseliningLegacyDatabase(ILogger logger, string migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Computed fingerprints for {Count} stored entries")]
+    private static partial void LogFingerprintsBackfilled(ILogger logger, int count);
 }

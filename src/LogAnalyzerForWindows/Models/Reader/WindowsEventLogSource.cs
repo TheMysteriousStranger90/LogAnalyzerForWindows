@@ -202,16 +202,42 @@ internal sealed partial class WindowsEventLogSource : ILogReader
         return (batch, lastBookmark, false);
     }
 
-    private LogEntry ToLogEntry(EventRecord record) => new()
+    private LogEntry ToLogEntry(EventRecord record)
     {
-        RecordId = record.RecordId,
-        LogName = record.LogName,
-        Timestamp = record.TimeCreated,
-        Level = MapLevel(record.Level, record.Keywords),
-        EventId = record.Id,
-        Source = record.ProviderName,
-        Message = FormatMessage(record)
-    };
+        var xml = GetXml(record);
+        var fields = EventRecordMapper.ParseEventData(xml);
+
+        // Without the provider's message resources the fields are the only readable content.
+        var message = FormatMessage(record) ?? EventRecordMapper.BuildFallbackMessage(fields);
+
+        return new LogEntry
+        {
+            RecordId = record.RecordId,
+            LogName = record.LogName,
+            Timestamp = record.TimeCreated,
+            Level = MapLevel(record.Level, record.Keywords),
+            EventId = record.Id,
+            Source = record.ProviderName,
+            Message = message,
+            Computer = record.MachineName,
+            Xml = xml,
+            EventDataJson = EventRecordMapper.ToJson(fields),
+            Fingerprint = EventFingerprint.Compute(record.LogName, record.ProviderName, record.Id, message)
+        };
+    }
+
+    private string? GetXml(EventRecord record)
+    {
+        try
+        {
+            return record.ToXml();
+        }
+        catch (EventLogException ex)
+        {
+            LogCannotReadEventXml(_logger, record.Id, record.ProviderName, ex);
+            return null;
+        }
+    }
 
     /// <summary>
     /// Maps the numeric level and the audit keywords to the level names stored in the database.
@@ -279,6 +305,9 @@ internal sealed partial class WindowsEventLogSource : ILogReader
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Event log subscription error")]
     private static partial void LogSubscriptionError(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Cannot read the XML of event {EventId} from {Provider}")]
+    private static partial void LogCannotReadEventXml(ILogger logger, int eventId, string? provider, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Cannot format event {EventId} from {Provider}")]
     private static partial void LogCannotFormatEvent(ILogger logger, int eventId, string? provider, Exception exception);

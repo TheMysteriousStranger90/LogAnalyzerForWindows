@@ -17,17 +17,61 @@ namespace LogAnalyzerForWindows.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
+            modelBuilder.Entity("LogAnalyzerForWindows.Models.EventTypeState", b =>
+                {
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Mark")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Fingerprint");
+
+                    b.ToTable("EventTypeStates");
+                });
+
+            modelBuilder.Entity("LogAnalyzerForWindows.Models.LogEntryDetails", b =>
+                {
+                    b.Property<int>("EntryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("EntryId");
+
+                    b.ToTable("LogEntryDetails");
+                });
+
             modelBuilder.Entity("LogAnalyzerForWindows.Models.LogEntryEntity", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Computer")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EventDataJson")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("EventId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Level")
                         .HasMaxLength(50)
@@ -62,6 +106,9 @@ namespace LogAnalyzerForWindows.Migrations
                     b.HasIndex("EventId")
                         .HasDatabaseName("IX_LogEntries_EventId");
 
+                    b.HasIndex("Fingerprint")
+                        .HasDatabaseName("IX_LogEntries_Fingerprint");
+
                     b.HasIndex("Level")
                         .HasDatabaseName("IX_LogEntries_Level");
 
@@ -77,6 +124,9 @@ namespace LogAnalyzerForWindows.Migrations
                     b.HasIndex("Level", "Timestamp")
                         .HasDatabaseName("IX_LogEntries_Level_Timestamp");
 
+                    b.HasIndex("SessionId", "Fingerprint")
+                        .HasDatabaseName("IX_LogEntries_SessionId_Fingerprint");
+
                     b.HasIndex("SessionId", "Level")
                         .HasDatabaseName("IX_LogEntries_SessionId_Level");
 
@@ -87,6 +137,40 @@ namespace LogAnalyzerForWindows.Migrations
                         .HasDatabaseName("IX_LogEntries_SessionId_Timestamp");
 
                     b.ToTable("LogEntries");
+                });
+
+            modelBuilder.Entity("LogAnalyzerForWindows.Models.SeenEventType", b =>
+                {
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("FirstSeen")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastSeen")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Fingerprint");
+
+                    b.HasIndex("FirstSeen")
+                        .HasDatabaseName("IX_SeenEventTypes_FirstSeen");
+
+                    b.ToTable("SeenEventTypes");
+                });
+
+            modelBuilder.Entity("LogAnalyzerForWindows.Models.LogEntryDetails", b =>
+                {
+                    b.HasOne("LogAnalyzerForWindows.Models.LogEntryEntity", null)
+                        .WithOne("Details")
+                        .HasForeignKey("LogAnalyzerForWindows.Models.LogEntryDetails", "EntryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LogAnalyzerForWindows.Models.LogEntryEntity", b =>
+                {
+                    b.Navigation("Details");
                 });
 #pragma warning restore 612, 618
         }

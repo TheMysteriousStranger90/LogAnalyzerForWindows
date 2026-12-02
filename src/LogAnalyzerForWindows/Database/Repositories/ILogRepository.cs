@@ -4,7 +4,11 @@ namespace LogAnalyzerForWindows.Database.Repositories;
 
 internal interface ILogRepository
 {
-    Task<int> SaveLogsAsync(IEnumerable<LogEntry> logs, string sessionId);
+    /// <summary>
+    /// Stores entries with their details and records when each kind of event was first seen.
+    /// </summary>
+    /// <returns>The number of entries stored.</returns>
+    Task<int> SaveLogsAsync(IEnumerable<LogEntry> logs, string sessionId, CancellationToken cancellationToken = default);
 
     Task<(List<LogEntry> Logs, int TotalCount)> GetLogsAsync(
         int pageNumber,
