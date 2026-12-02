@@ -10,7 +10,6 @@ on:
     workflow_dispatch:
 
 env:
-    DOTNET_VERSION: '9.0.x'
     SOLUTION_NAME: 'LogAnalyzerForWindows.slnx'
     PROJECT_PATH: 'src/LogAnalyzerForWindows/LogAnalyzerForWindows.csproj'
     ARTIFACT_NAME: 'AzioEventLogAnalyzer'
@@ -26,14 +25,14 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Restore dependencies
               run: dotnet restore ${{ env.SOLUTION_NAME }}
@@ -66,17 +65,17 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Cache NuGet packages
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: ~/.nuget/packages
                   key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
@@ -107,14 +106,14 @@ jobs:
 
             - name: Upload Test Results
               if: always() && matrix.configuration == 'Release'
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: test-results
                   path: TestResults/**/*.trx
                   retention-days: 7
 
             - name: Upload Build Artifacts (${{ matrix.configuration }})
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: Build-Artifacts-${{ matrix.configuration }}
                   path: src/LogAnalyzerForWindows/bin/${{ matrix.configuration }}
@@ -131,12 +130,12 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Restore dependencies
               run: dotnet restore ${{ env.SOLUTION_NAME }}
@@ -209,7 +208,7 @@ jobs:
                   echo "ZIP size: $zipSizeMB MB"
 
             - name: Upload Build Artifact
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: ${{ env.ARTIFACT_NAME }}-win-x64
                   path: ${{ env.ARTIFACT_NAME }}-v${{ steps.version.outputs.version }}-win-x64.zip
@@ -262,10 +261,10 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Download artifacts
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: ${{ env.ARTIFACT_NAME }}-win-x64
                   path: ./artifacts
@@ -356,7 +355,7 @@ jobs:
                   $notes | Out-File -FilePath release_notes.md -Encoding utf8
 
             - name: Create GitHub Release
-              uses: softprops/action-gh-release@v2
+              uses: softprops/action-gh-release@v3
               with:
                   files: ./artifacts/*.zip
                   body_path: release_notes.md
@@ -378,12 +377,12 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Restore dependencies
               run: dotnet restore ${{ env.SOLUTION_NAME }}
@@ -414,10 +413,10 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Dependency Review
-              uses: actions/dependency-review-action@v4
+              uses: actions/dependency-review-action@v5
               with:
                   fail-on-severity: moderate
                   deny-licenses: GPL-2.0, GPL-3.0

@@ -3,7 +3,8 @@
     <PropertyGroup>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
-        <LangVersion>latest</LangVersion>
+        <!-- C# 14 = .NET 10. Pinned so a newer SDK does not silently switch the language version. -->
+        <LangVersion>14</LangVersion>
         <Features>strict</Features>
 
         <!-- Code analysis -->

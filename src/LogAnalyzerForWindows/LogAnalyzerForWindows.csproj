@@ -5,7 +5,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
-        <TargetFramework>net9.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
+        <!-- Required by [LibraryImport] source-generated P/Invoke (SYSLIB1062), see SingleInstanceService. -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
         <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
@@ -49,7 +50,9 @@
         <!-- Performance Optimizations -->
         <TieredCompilation>true</TieredCompilation>
         <TieredCompilationQuickJit>true</TieredCompilationQuickJit>
-        <ServerGarbageCollection>true</ServerGarbageCollection>
+        <!-- Workstation concurrent GC: a desktop UI app should not reserve per-core server GC heaps. -->
+        <ServerGarbageCollection>false</ServerGarbageCollection>
+        <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
 
         <!-- Debug Settings -->
         <DebugType>embedded</DebugType>
@@ -86,12 +89,8 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
-        <PackageReference Include="Microsoft.Extensions.Configuration" />
-        <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-        <PackageReference Include="Microsoft.Extensions.Hosting" />
         <PackageReference Include="MimeKit" />
-        <PackageReference Include="EPPlus" />
         <PackageReference Include="System.Management" />
         <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     </ItemGroup>
