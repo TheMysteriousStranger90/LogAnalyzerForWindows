@@ -27,4 +27,5 @@ internal static class ChartPalette
     public static SKColor TimelinePointOutline { get; } = SKColors.White;
     public static SKColor Sources { get; } = SKColors.MediumPurple;
     public static SKColor EventIds { get; } = SKColors.Coral;
+    public static SKColor FailedLogons { get; } = SKColors.IndianRed;
 }

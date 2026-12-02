@@ -23,6 +23,7 @@ internal sealed partial class MainWindowViewModel(
     HistoryViewModel history,
     ExportViewModel export,
     DashboardViewModel dashboard,
+    SecurityDashboardViewModel security,
     IDatabaseInitializer databaseInitializer,
     IDatabaseMaintenanceService maintenanceService,
     ISettingsService settingsService,
@@ -34,6 +35,9 @@ internal sealed partial class MainWindowViewModel(
     Func<SettingsViewModel> settingsViewModelFactory,
     ILogger<MainWindowViewModel> logger) : ObservableObject, IDisposable
 {
+    /// <summary>Index of the Security tab in the main window's tab control.</summary>
+    internal const int SecurityTabIndex = 2;
+
     /// <summary>The retention settings are applied this often while the application runs.</summary>
     internal static readonly TimeSpan RetentionInterval = TimeSpan.FromHours(6);
 
@@ -44,6 +48,19 @@ internal sealed partial class MainWindowViewModel(
     public HistoryViewModel History { get; } = history;
     public ExportViewModel Export { get; } = export;
     public DashboardViewModel Dashboard { get; } = dashboard;
+    public SecurityDashboardViewModel Security { get; } = security;
+
+    /// <summary>The selected tab; the Security tab reads the Security log the first time it is shown.</summary>
+    [ObservableProperty]
+    public partial int SelectedTabIndex { get; set; }
+
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        if (value == SecurityTabIndex)
+        {
+            _ = Security.ActivateAsync();
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether the application runs with administrator rights (required for the Security log).

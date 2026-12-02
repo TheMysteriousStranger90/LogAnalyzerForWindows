@@ -139,6 +139,7 @@ internal sealed partial class App : Application
         services.AddSingleton<ILogStatisticsService, LogStatisticsService>();
         services.AddSingleton<IDatabaseMaintenanceService, DatabaseMaintenanceService>();
         services.AddSingleton<IEvtxImportService, EvtxImportService>();
+        services.AddSingleton<ISecurityAuditService, SecurityAuditService>();
         services.AddSingleton<ILogMonitor, LogMonitor>();
         services.AddSingleton<ITrayIconService, TrayIconService>();
         services.AddSingleton<ILogExportService, LogExportService>();
@@ -160,6 +161,7 @@ internal sealed partial class App : Application
         services.AddSingleton<HistoryViewModel>();
         services.AddSingleton<ExportViewModel>();
         services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<SecurityDashboardViewModel>();
         services.AddTransient<PaginationViewModel>();
         services.AddTransient<EventGroupsViewModel>();
         services.AddTransient<EventDetailsViewModel>();

@@ -1,0 +1,197 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:LogAnalyzerForWindows.ViewModels"
+             xmlns:models="using:LogAnalyzerForWindows.Models"
+             xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="900"
+             x:Class="LogAnalyzerForWindows.Views.SecurityView"
+             x:DataType="vm:SecurityDashboardViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="TextBlock.tileTitle">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.tileValue">
+            <Setter Property="FontSize" Value="32" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="TextBlock.tileNote">
+            <Setter Property="Foreground" Value="#888888" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto, Auto, *">
+        <!-- Header -->
+        <Border Grid.Row="0" Background="#1E1E1E" Padding="15" Margin="0,0,0,10">
+            <Grid ColumnDefinitions="*, Auto">
+                <StackPanel Orientation="Horizontal" Spacing="15">
+                    <TextBlock Text="Security"
+                               FontSize="24"
+                               FontWeight="Bold"
+                               Foreground="White"
+                               VerticalAlignment="Center" />
+                    <ComboBox ItemsSource="{Binding Periods}"
+                              SelectedItem="{Binding SelectedPeriod}"
+                              MinWidth="150"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="How far back to read" />
+                    <TextBlock Text="{Binding SourceText}"
+                               VerticalAlignment="Center"
+                               Foreground="#AAAAAA" />
+                    <Button Content="Open .evtx..." Command="{Binding OpenFileCommand}" VerticalAlignment="Center">
+                        <ToolTip.Tip>Analyze an exported Security log (no administrator rights needed)</ToolTip.Tip>
+                    </Button>
+                    <Button Content="This computer" Command="{Binding UseThisComputerCommand}" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <Button Grid.Column="1" Command="{Binding RefreshCommand}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="🔄" FontSize="16" />
+                        <TextBlock Text="Refresh" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Status -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="15,0,15,10">
+            <ProgressBar IsIndeterminate="True" Width="120" IsVisible="{Binding IsLoading}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding StatusText}" Foreground="#AAAAAA" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10" Margin="10,0,10,10">
+                <!-- Tiles -->
+                <Grid ColumnDefinitions="*, *, *, *">
+                    <Border Grid.Column="0" Background="#3D1F1F" CornerRadius="8" Padding="15" Margin="0,0,5,0">
+                        <StackPanel>
+                            <TextBlock Classes="tileTitle" Text="Failed logons" Foreground="#FF6B6B" />
+                            <TextBlock Classes="tileValue" Text="{Binding FailedLogons}" Foreground="#FF4444" />
+                            <TextBlock Classes="tileNote" Text="Event 4625" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="#1F2D3D" CornerRadius="8" Padding="15" Margin="5,0">
+                        <StackPanel>
+                            <TextBlock Classes="tileTitle" Text="Remote desktop logons" Foreground="#64B5F6" />
+                            <TextBlock Classes="tileValue" Text="{Binding RemoteLogons}" Foreground="#4FA3F7" />
+                            <TextBlock Classes="tileNote" Text="Event 4624, logon type 10" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="#3D3D1F" CornerRadius="8" Padding="15" Margin="5,0">
+                        <StackPanel>
+                            <TextBlock Classes="tileTitle" Text="Privileged logons" Foreground="#FFB347" />
+                            <TextBlock Classes="tileValue" Text="{Binding PrivilegeUses}" Foreground="#FFA500" />
+                            <TextBlock Classes="tileNote" Text="Event 4672, people only" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="3" Background="#2D1F3D" CornerRadius="8" Padding="15" Margin="5,0,0,0">
+                        <StackPanel>
+                            <TextBlock Classes="tileTitle" Text="Account and group changes" Foreground="#B39DDB" />
+                            <TextBlock Classes="tileValue" Text="{Binding AccountChanges}" Foreground="#9575CD" />
+                            <TextBlock Classes="tileNote" Text="Accounts, groups, lockouts, log clearing" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Failed logons: over time, by account, by address -->
+                <Grid ColumnDefinitions="2*, *, *" Height="280">
+                    <Border Grid.Column="0" Background="#2D2D2D" CornerRadius="8" Padding="10" Margin="0,0,5,0">
+                        <Grid RowDefinitions="Auto, *">
+                            <TextBlock Text="Failed logons over time" FontWeight="Bold" Margin="5,0,0,5" />
+                            <lvc:CartesianChart Grid.Row="1"
+                                                Series="{Binding FailedLogonSeries}"
+                                                XAxes="{Binding FailedLogonXAxes}"
+                                                YAxes="{Binding FailedLogonYAxes}" />
+                        </Grid>
+                    </Border>
+                    <Border Grid.Column="1" Background="#2D2D2D" CornerRadius="8" Padding="10" Margin="5,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Top accounts (failed)" FontWeight="Bold" Margin="5,0,0,5" />
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding TopFailedAccounts}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:NameCount">
+                                            <Grid ColumnDefinitions="*, Auto" Margin="5,2">
+                                                <SelectableTextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Count}" FontWeight="Bold" Margin="10,0,0,0" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="#2D2D2D" CornerRadius="8" Padding="10" Margin="5,0,0,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Top source addresses (failed)" FontWeight="Bold" Margin="5,0,0,5" />
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding TopFailedAddresses}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:NameCount">
+                                            <Grid ColumnDefinitions="*, Auto" Margin="5,2">
+                                                <SelectableTextBlock Text="{Binding Name}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Count}" FontWeight="Bold" Margin="10,0,0,0" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Lists -->
+                <Border Background="#2D2D2D" CornerRadius="8" Padding="10" Height="320">
+                    <TabControl>
+                        <TabControl.Styles>
+                            <Style Selector="TabItem">
+                                <Setter Property="FontSize" Value="13" />
+                                <Setter Property="Padding" Value="10,4" />
+                                <Setter Property="MinHeight" Value="0" />
+                            </Style>
+                        </TabControl.Styles>
+
+                        <TabItem Header="Remote desktop logons">
+                            <DataGrid ItemsSource="{Binding RemoteLogonList}" IsReadOnly="True" AutoGenerateColumns="False"
+                                      GridLinesVisibility="All" CanUserResizeColumns="True" CanUserSortColumns="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Time" Binding="{Binding Time, StringFormat='{}{0:dd.MM.yyyy HH:mm:ss}'}" Width="160" />
+                                    <DataGridTextColumn Header="Account" Binding="{Binding QualifiedAccount}" Width="*" />
+                                    <DataGridTextColumn Header="Address" Binding="{Binding IpAddress}" Width="160" />
+                                    <DataGridTextColumn Header="Workstation" Binding="{Binding Workstation}" Width="180" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+
+                        <TabItem Header="Privileged logons">
+                            <DataGrid ItemsSource="{Binding PrivilegeUseList}" IsReadOnly="True" AutoGenerateColumns="False"
+                                      GridLinesVisibility="All" CanUserResizeColumns="True" CanUserSortColumns="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Time" Binding="{Binding Time, StringFormat='{}{0:dd.MM.yyyy HH:mm:ss}'}" Width="160" />
+                                    <DataGridTextColumn Header="Account" Binding="{Binding QualifiedAccount}" Width="*" />
+                                    <DataGridTextColumn Header="SID" Binding="{Binding AccountSid}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+
+                        <TabItem Header="Account and group changes">
+                            <DataGrid ItemsSource="{Binding AccountChangeList}" IsReadOnly="True" AutoGenerateColumns="False"
+                                      GridLinesVisibility="All" CanUserResizeColumns="True" CanUserSortColumns="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Time" Binding="{Binding Time, StringFormat='{}{0:dd.MM.yyyy HH:mm:ss}'}" Width="160" />
+                                    <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="190" />
+                                    <DataGridTextColumn Header="Account or group" Binding="{Binding QualifiedAccount}" Width="*" />
+                                    <DataGridTextColumn Header="Member" Binding="{Binding Member}" Width="*" />
+                                    <DataGridTextColumn Header="By" Binding="{Binding ChangedBy}" Width="160" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+                    </TabControl>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

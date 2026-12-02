@@ -48,7 +48,7 @@ internal sealed class DialogService : IDialogService
 
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import an event log file",
+            Title = "Choose an event log file",
             AllowMultiple = false,
             FileTypeFilter = [new FilePickerFileType("Event log files (*.evtx)") { Patterns = ["*.evtx"] }]
         });
