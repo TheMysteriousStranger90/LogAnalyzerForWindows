@@ -1,34 +1,48 @@
-<Project>
+﻿<Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Avalonia UI Framework -->
-    <PackageVersion Include="Avalonia" Version="11.3.8" />
-    <PackageVersion Include="Avalonia.Desktop" Version="11.3.8" />
-    <PackageVersion Include="Avalonia.Svg.Skia" Version="11.3.0" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="11.3.8" />
-    <PackageVersion Include="Avalonia.Fonts.Inter" Version="11.3.8" />
-    <PackageVersion Include="Avalonia.Diagnostics" Version="11.3.8" />
-    <PackageVersion Include="Avalonia.ReactiveUI" Version="11.3.8" />
-    <PackageVersion Include="Avalonia.Controls.DataGrid" Version="11.3.8" />
-    <PackageVersion Include="LiveChartsCore.SkiaSharpView.Avalonia" Version="2.0.0-rc6.1" />
+    <!--
+      Target framework is net10.0 (LTS). Microsoft.*, System.* and EF Core packages must stay on 10.0.x:
+      11.x packages require net11.0. Bump them together, to an exact version.
+    -->
+    <!-- Avalonia UI Framework (12.x line); bump the Avalonia.* packages together -->
+    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
+    <!-- 12.0.0.13 is the newest Svg build on SkiaSharp 3.x, the line Avalonia.Skia 12 is built on;
+         later builds (Svg.Skia 5.2+) pull SkiaSharp 4.x into the whole app. -->
+    <PackageVersion Include="Svg.Controls.Skia.Avalonia" Version="12.0.0.13" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
+    <PackageVersion Include="LiveChartsCore.SkiaSharpView.Avalonia" Version="2.2.0" />
+    <!-- MVVM source generators (MIT) -->
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- EF Core for SQLite -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.10" />
-    <!-- Email -->
-    <PackageVersion Include="MailKit" Version="4.14.1" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.10" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="9.0.10" />
-    <PackageVersion Include="MimeKit" Version="4.14.0" />
-    <!-- Configuration -->
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="9.0.10" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="9.0.10" />
-    <PackageVersion Include="EPPlus" Version="8.2.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
+    <!-- Dependency Injection -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <!-- Statistics cache (MIT); dotnet/extensions versioning, 10.x line for net10.0 -->
+    <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
+    <!-- Logging: MEL abstractions + Serilog rolling file sink (Apache-2.0).
+         Serilog.Extensions.Logging stays on 10.x: 11.x depends on Microsoft.Extensions.Logging 11 (net11). -->
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
+    <PackageVersion Include="Serilog" Version="4.4.1" />
+    <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
+    <!-- Email (4.x line; 5.0 is a major upgrade evaluated separately) -->
+    <PackageVersion Include="MailKit" Version="4.18.2" />
+    <PackageVersion Include="MimeKit" Version="4.18.2" />
     <!-- System -->
-    <PackageVersion Include="System.Management" Version="9.0.10" />
-    <!-- Environment Variables -->
-    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="9.0.11" />
+    <!-- Windows Event Log API (EventLogReader / EventLogWatcher) -->
+    <PackageVersion Include="System.Diagnostics.EventLog" Version="10.0.15" />
+    <!-- DPAPI for SMTP password storage -->
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <!-- Tests: xUnit v3 on Microsoft Testing Platform (global.json "test.runner") -->
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
   </ItemGroup>
 </Project>

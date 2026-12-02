@@ -1,0 +1,123 @@
+﻿<!--
+    Author: Bohdan Harabadzhyu
+    Description: This is an AzioEventLog Analyzer.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <!-- Required by [LibraryImport] source-generated P/Invoke (SYSLIB1062), see SingleInstanceService. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+        <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+        <ApplicationIcon>./Assets/icon.ico</ApplicationIcon>
+
+        <!-- Assembly Naming -->
+        <AssemblyName>AzioEventLogAnalyzer</AssemblyName>
+        <RootNamespace>LogAnalyzerForWindows</RootNamespace>
+
+        <!-- Version Info -->
+        <AssemblyVersion>1.6.0.0</AssemblyVersion>
+        <FileVersion>1.6.0.0</FileVersion>
+        <InformationalVersion>1.6.0</InformationalVersion>
+        <Version>1.6.0</Version>
+
+        <!-- Product Info -->
+        <Product>AzioEventLog Analyzer</Product>
+        <Description>AzioEventLog Analyzer monitoring and analysis tool with real-time tracking, database storage, and advanced filtering capabilities.</Description>
+        <Copyright>Copyright © 2023 Bohdan Harabadzhyu</Copyright>
+
+        <!-- Package Info (repository info comes from Directory.Build.props) -->
+        <PackageProjectUrl>https://github.com/TheMysteriousStranger90/LogAnalyzerForWindows</PackageProjectUrl>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+
+        <!-- Publishing Settings - Hybrid Approach -->
+        <PublishSingleFile>true</PublishSingleFile>
+        <PublishTrimmed>false</PublishTrimmed>
+        <SelfContained>true</SelfContained>
+        <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+        <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+        <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+
+        <!-- ReadyToRun for faster startup (Hybrid approach) -->
+        <PublishReadyToRun>true</PublishReadyToRun>
+        <PublishReadyToRunShowWarnings>true</PublishReadyToRunShowWarnings>
+        <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+
+        <!-- Performance Optimizations -->
+        <TieredCompilation>true</TieredCompilation>
+        <TieredCompilationQuickJit>true</TieredCompilationQuickJit>
+        <!-- Workstation concurrent GC: a desktop UI app should not reserve per-core server GC heaps. -->
+        <ServerGarbageCollection>false</ServerGarbageCollection>
+        <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+
+        <!-- Debug Settings -->
+        <DebugType>embedded</DebugType>
+        <DebugSymbols>true</DebugSymbols>
+    </PropertyGroup>
+
+    <!-- Release Configuration -->
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <Optimize>true</Optimize>
+        <DebugType>none</DebugType>
+        <DebugSymbols>false</DebugSymbols>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    </PropertyGroup>
+
+    <!-- Debug Configuration -->
+    <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+        <Optimize>false</Optimize>
+        <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia" />
+        <PackageReference Include="Avalonia.Controls.DataGrid" />
+        <PackageReference Include="Avalonia.Desktop" />
+        <PackageReference Include="Svg.Controls.Skia.Avalonia" />
+        <PackageReference Include="Avalonia.Themes.Fluent" />
+        <PackageReference Include="Avalonia.Fonts.Inter" />
+        <PackageReference Include="CommunityToolkit.Mvvm" />
+        <PackageReference Include="LiveChartsCore.SkiaSharpView.Avalonia" />
+        <PackageReference Include="MailKit" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+        <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+        <PackageReference Include="Microsoft.Extensions.Logging" />
+        <PackageReference Include="Serilog" />
+        <PackageReference Include="Serilog.Extensions.Logging" />
+        <PackageReference Include="Serilog.Sinks.File" />
+        <PackageReference Include="MimeKit" />
+        <PackageReference Include="System.Diagnostics.EventLog" />
+        <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AvaloniaResource Include="Styles\**" />
+        <AvaloniaResource Include="Assets\**" />
+        <!-- Reference entries for common events, read by EventKnowledgeBase -->
+        <EmbeddedResource Include="Resources\EventKnowledge.json" LogicalName="EventKnowledge.json" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Update="Assets\icon.ico">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+    <ItemGroup>
+        <!-- Types are internal; the test project exercises them directly -->
+        <InternalsVisibleTo Include="LogAnalyzerForWindows.Tests" />
+    </ItemGroup>
+</Project>

@@ -1,0 +1,22 @@
+# Test-specific analyzer settings. Everything else comes from the repository .editorconfig and Directory.Build.props.
+
+[*.cs]
+# Test names follow Method_Scenario_ExpectedResult.
+dotnet_diagnostic.CA1707.severity = none
+# xUnit discovers public test classes and runs without a synchronization context.
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA2007.severity = none
+# Test data is fixed and culture-independent by construction.
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.CA1307.severity = none
+dotnet_diagnostic.CA1309.severity = none
+dotnet_diagnostic.CA1310.severity = none
+# Fixtures own their disposables and are disposed by xUnit.
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA2000.severity = none
+# Logging in fakes is not used.
+dotnet_diagnostic.CA1848.severity = none
+# Each test reads clearer with its own literal arrays.
+dotnet_diagnostic.CA1861.severity = none
+# SQL in tests is fixed literals written in the test code (schema set-up and checks).
+dotnet_diagnostic.CA2100.severity = none

@@ -51,7 +51,7 @@ AzioEventLog Analyzer is a monitoring and analysis tool for Windows Event Logs w
 ## Requirements
 
 - **Operating System**: Windows (tested on Windows 11)
-- **.NET**: .NET 9.0
+- **.NET**: .NET 10 SDK to build from source (release builds are self-contained and need no installed runtime)
 - **Administrator Rights**: Required for reading certain event logs (Security log)
 
 ![Screenshot of the application](Screenshots/Screen2.png)
@@ -95,7 +95,7 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 
 ## Author
 
-Bohdan Harabadzhyu
+Bohdan Harabadzhyu (Bogdan Garabagiu)
 
 ## License
 

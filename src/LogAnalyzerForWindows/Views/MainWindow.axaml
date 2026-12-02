@@ -1,0 +1,725 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:LogAnalyzerForWindows.ViewModels"
+        xmlns:views="using:LogAnalyzerForWindows.Views"
+        xmlns:models="using:LogAnalyzerForWindows.Models"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
+        x:Class="LogAnalyzerForWindows.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Icon="/Assets/icon.ico"
+        Title="AzioEventLog Analyzer">
+
+    <Window.Styles>
+        <StyleInclude Source="/Styles/Styles.axaml" />
+        <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto, Auto, *">
+        <!-- Tab Control for switching between views -->
+        <TabControl Grid.Row="2" Margin="5" SelectedIndex="{Binding SelectedTabIndex}">
+            <TabControl.Styles>
+                <Style Selector="TabItem">
+                    <Setter Property="FontSize" Value="14" />
+                    <Setter Property="Padding" Value="15,8" />
+                </Style>
+            </TabControl.Styles>
+
+            <!-- Monitoring Tab -->
+            <TabItem Header="Monitoring">
+                <Grid RowDefinitions="Auto, *, Auto, Auto, Auto">
+                    <!-- Toolbar -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="10,5">
+                        <ToggleButton Content="Database Mode"
+                                      IsChecked="{Binding UseDatabaseMode}"
+                                      IsEnabled="{Binding !Monitoring.IsMonitoring}">
+                            <ToolTip.Tip>View historical logs from database</ToolTip.Tip>
+                        </ToggleButton>
+                        <Button Content="Clear All History" Command="{Binding History.ClearHistoryCommand}">
+                            <ToolTip.Tip>Delete all logs from database</ToolTip.Tip>
+                        </Button>
+                        <Button Content="Import .evtx..."
+                                Command="{Binding History.ImportEvtxCommand}"
+                                IsVisible="{Binding UseDatabaseMode}">
+                            <ToolTip.Tip>Import an exported event log file (for example, from another computer) into a new session</ToolTip.Tip>
+                        </Button>
+                        <TextBlock Text="{Binding History.ImportProgressText}"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding History.ImportEvtxCommand.IsRunning}" />
+                        <Button Content="Cancel import"
+                                Command="{Binding History.ImportEvtxCancelCommand}"
+                                IsVisible="{Binding History.ImportEvtxCommand.IsRunning}" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto, *">
+                        <!-- Left Panel - Filters and Controls -->
+                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Margin="5,20,5,0">
+                            <StackPanel Margin="10" Spacing="10" MinWidth="250">
+                                <TextBlock Text="Filters" FontWeight="Bold" FontSize="14" />
+
+                                <!-- Log Source Selection -->
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Label Content="Source:" VerticalAlignment="Center" MinWidth="60" />
+                                    <ComboBox x:Name="LogSourceList" MinWidth="160"
+                                              ItemsSource="{Binding Monitoring.LogSources}"
+                                              SelectedItem="{Binding Monitoring.SelectedLogSource}">
+                                        <ToolTip.Tip>Select Windows Event Log source</ToolTip.Tip>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- Log Level Selection -->
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Label Content="Level:" VerticalAlignment="Center" MinWidth="60" />
+                                    <ComboBox x:Name="LogLevelList" MinWidth="160"
+                                              ItemsSource="{Binding Monitoring.LogLevels}"
+                                              SelectedItem="{Binding Monitoring.SelectedLogLevel}">
+                                        <ToolTip.Tip>Available log levels</ToolTip.Tip>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- Time Range Selection -->
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Label Content="Time:" VerticalAlignment="Center" MinWidth="60" />
+                                    <ComboBox x:Name="TimeList" MinWidth="160"
+                                              ItemsSource="{Binding Monitoring.Periods}"
+                                              SelectedItem="{Binding Monitoring.SelectedPeriod}">
+                                        <ToolTip.Tip>Time range to monitor</ToolTip.Tip>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <Separator Margin="0,10,0,10" />
+
+                                <TextBlock Text="Output" FontWeight="Bold" FontSize="14" />
+
+                                <!-- Format Selection -->
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Label Content="Format:" VerticalAlignment="Center" MinWidth="60" />
+                                    <ComboBox x:Name="FormatComboBox" MinWidth="160"
+                                              ItemsSource="{Binding Export.Formats}"
+                                              SelectedItem="{Binding Export.SelectedFormat}">
+                                        <ToolTip.Tip>Export format</ToolTip.Tip>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- Save/Export Buttons -->
+                                <Button Command="{Binding Monitoring.SaveLogsCommand}"
+                                        CommandParameter="{Binding Export.SelectedFormat}"
+                                        IsVisible="{Binding !UseDatabaseMode}"
+                                        Margin="0,10,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Image Source="{SvgImage /Assets/save.svg}" Height="16" Width="16" />
+                                        <TextBlock Text="Save Logs" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Command="{Binding History.ExportSessionCommand}"
+                                        CommandParameter="{Binding Export.SelectedFormat}"
+                                        IsVisible="{Binding UseDatabaseMode}"
+                                        Margin="0,10,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Image Source="{SvgImage /Assets/save.svg}" Height="16" Width="16" />
+                                        <TextBlock Text="Export Session" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Command="{Binding Export.OpenFolderCommand}"
+                                        Margin="0,5,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Image Source="{SvgImage /Assets/folder-plus.svg}" Height="16" Width="16" />
+                                        <TextBlock Text="Open Logs Folder" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Command="{Binding Export.ArchiveLatestFolderCommand}"
+                                        Margin="0,5,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Image Source="{SvgImage /Assets/archive.svg}" Height="16" Width="16" />
+                                        <TextBlock Text="Archive Latest Logs" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Separator Margin="0,10,0,10" />
+
+                                <TextBlock Text="Settings" FontWeight="Bold" FontSize="14" />
+
+                                <Button Command="{Binding OpenSettingsCommand}" Margin="0,5,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Image Source="{SvgImage /Assets/settings.svg}" Height="16" Width="16" />
+                                        <TextBlock Text="Open Settings" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- The app runs with user rights; the Security log needs administrator rights -->
+                                <Button Command="{Binding RestartAsAdministratorCommand}"
+                                        IsVisible="{Binding !IsElevated}"
+                                        Margin="0,5,0,0"
+                                        ToolTip.Tip="Required to read the Security log. Shows a UAC prompt and restarts the application.">
+                                    <TextBlock Text="Restart as Administrator" VerticalAlignment="Center" />
+                                </Button>
+
+                                <Separator Margin="0,10,0,10" />
+
+                                <TextBlock Text="Email" FontWeight="Bold" FontSize="14" />
+
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Label Content="Email:" VerticalAlignment="Center" MinWidth="60" />
+                                    <TextBox Text="{Binding Export.UserEmail}"
+                                             MinWidth="160"
+                                             PlaceholderText="email@example.com" />
+                                </StackPanel>
+
+                                <Button Command="{Binding Export.SendEmailCommand}" Margin="0,10,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Image Source="{SvgImage /Assets/mail.svg}" Height="16" Width="16" />
+                                        <TextBlock Text="Send Latest Archive" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Right Panel - Content Area -->
+                        <Grid Grid.Column="1" Margin="5,30,10,10">
+                            <!-- Real-time monitoring output -->
+                            <!-- Virtualized list: appending entries does not rebuild one huge string -->
+                            <Border IsVisible="{Binding !UseDatabaseMode}"
+                                    Background="#1E1E1E"
+                                    BorderBrush="#3C3C3C"
+                                    BorderThickness="1"
+                                    CornerRadius="4">
+                                <ListBox x:Name="Output"
+                                         ItemsSource="{Binding Monitoring.OutputLines}"
+                                         SelectionMode="Single"
+                                         Background="Transparent"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                                    <ListBox.Styles>
+                                        <Style Selector="ListBoxItem">
+                                            <Setter Property="Padding" Value="6,1" />
+                                            <Setter Property="MinHeight" Value="0" />
+                                        </Style>
+                                    </ListBox.Styles>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <SelectableTextBlock Text="{Binding}"
+                                                                 TextWrapping="NoWrap"
+                                                                 FontFamily="Consolas, Courier New, Monospace"
+                                                                 FontSize="12"
+                                                                 Foreground="#D4D4D4" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+
+                            <!-- Database view with pagination -->
+                            <Grid IsVisible="{Binding UseDatabaseMode}" RowDefinitions="Auto, Auto, *, Auto">
+                                <!-- Session Filter -->
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="10,5">
+                                    <TextBlock Text="Session:" VerticalAlignment="Center" FontWeight="Bold" />
+                                    <ComboBox ItemsSource="{Binding History.AvailableSessions}"
+                                              SelectedItem="{Binding History.SelectedSession}"
+                                              MinWidth="300" />
+                                    <Button Command="{Binding History.DeleteSessionCommand}"
+                                            ToolTip.Tip="Delete selected session">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Text="🗑️" FontSize="14" />
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock
+                                        Text="{Binding History.Pagination.TotalRecords, StringFormat='Total: {0} logs'}"
+                                        VerticalAlignment="Center"
+                                        FontWeight="Bold"
+                                        Foreground="#0078D4"
+                                        Margin="10,0,0,0" />
+                                    <ToggleButton Content="Group repeats"
+                                                  IsChecked="{Binding History.IsGroupedView}"
+                                                  Margin="10,0,0,0">
+                                        <ToolTip.Tip>One row per kind of event, with counts and first/last time</ToolTip.Tip>
+                                    </ToggleButton>
+                                    <CheckBox Content="Show muted"
+                                              IsChecked="{Binding History.Pagination.ShowMuted}"
+                                              VerticalAlignment="Center">
+                                        <ToolTip.Tip>Include kinds of events you muted</ToolTip.Tip>
+                                    </CheckBox>
+                                </StackPanel>
+
+                                <!-- Search Panel -->
+                                <Border Grid.Row="1" Background="#2D2D2D" CornerRadius="5" Padding="10" Margin="10,5">
+                                    <StackPanel Spacing="10">
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <TextBlock Text="🔍" VerticalAlignment="Center" FontSize="16" />
+                                            <TextBox Text="{Binding History.Pagination.SearchText}"
+                                                     PlaceholderText="Search words in messages, sources and event data..."
+                                                     MinWidth="300">
+                                                <TextBox.KeyBindings>
+                                                    <KeyBinding Gesture="Enter" Command="{Binding History.Pagination.SearchCommand}" />
+                                                </TextBox.KeyBindings>
+                                                <ToolTip.Tip>Every word must match the start of a word: "disk err" finds "Disk error". Press Enter to search.</ToolTip.Tip>
+                                            </TextBox>
+                                            <Button Content="Search"
+                                                    Command="{Binding History.Pagination.SearchCommand}"
+                                                    MinWidth="80" />
+                                            <Button Content="Clear Filters"
+                                                    Command="{Binding History.Pagination.ClearFiltersCommand}"
+                                                    MinWidth="100" />
+
+                                            <ComboBox ItemsSource="{Binding History.SavedFilters}"
+                                                      SelectedItem="{Binding History.SelectedSavedFilter}"
+                                                      PlaceholderText="Saved filters"
+                                                      MinWidth="160"
+                                                      Margin="20,0,0,0">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:SavedFilter">
+                                                        <TextBlock Text="{Binding Name}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                                <ToolTip.Tip>Apply a saved set of search and filters</ToolTip.Tip>
+                                            </ComboBox>
+                                            <Button Content="Save filter..." Command="{Binding History.SaveFilterCommand}">
+                                                <ToolTip.Tip>Save the current search and filters under a name</ToolTip.Tip>
+                                            </Button>
+                                            <Button Content="🗑" Command="{Binding History.DeleteSavedFilterCommand}">
+                                                <ToolTip.Tip>Delete the selected saved filter</ToolTip.Tip>
+                                            </Button>
+                                        </StackPanel>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="20">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <TextBlock Text="Event ID:" VerticalAlignment="Center"
+                                                           FontWeight="SemiBold" />
+                                                <ComboBox ItemsSource="{Binding History.Pagination.AvailableEventIds}"
+                                                          SelectedItem="{Binding History.Pagination.EventIdFilter}"
+                                                          MinWidth="100" />
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <TextBlock Text="Source:" VerticalAlignment="Center"
+                                                           FontWeight="SemiBold" />
+                                                <ComboBox ItemsSource="{Binding History.Pagination.AvailableSources}"
+                                                          SelectedItem="{Binding History.Pagination.SourceFilter}"
+                                                          MinWidth="200" />
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <TextBlock Text="Field:" VerticalAlignment="Center"
+                                                           FontWeight="SemiBold" />
+                                                <TextBox Text="{Binding History.Pagination.FieldName}"
+                                                         PlaceholderText="e.g. TargetUserName"
+                                                         Width="160">
+                                                    <TextBox.KeyBindings>
+                                                        <KeyBinding Gesture="Enter" Command="{Binding History.Pagination.SearchCommand}" />
+                                                    </TextBox.KeyBindings>
+                                                    <ToolTip.Tip>An event data field (see the Data tab of the details)</ToolTip.Tip>
+                                                </TextBox>
+                                                <TextBlock Text="=" VerticalAlignment="Center" />
+                                                <TextBox Text="{Binding History.Pagination.FieldValue}"
+                                                         PlaceholderText="value"
+                                                         Width="140">
+                                                    <TextBox.KeyBindings>
+                                                        <KeyBinding Gesture="Enter" Command="{Binding History.Pagination.SearchCommand}" />
+                                                    </TextBox.KeyBindings>
+                                                    <ToolTip.Tip>The whole value (letters A-Z in any case); press Enter or Search</ToolTip.Tip>
+                                                </TextBox>
+                                            </StackPanel>
+
+                                            <TextBlock Text="⚡ Filters Active"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="#FFFFFF"
+                                                       FontWeight="Bold"
+                                                       IsVisible="{Binding History.Pagination.HasActiveFilters}" />
+
+                                            <TextBlock Text="One kind of event"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="#FF9F43"
+                                                       FontWeight="SemiBold"
+                                                       IsVisible="{Binding History.Pagination.IsFingerprintFilterActive}">
+                                                <ToolTip.Tip>Shown from the grouped view; Clear Filters shows every entry</ToolTip.Tip>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Data Grid -->
+                                <Grid Grid.Row="2" Margin="10,10,10,0" RowDefinitions="*, Auto">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              IsVisible="{Binding !History.IsGroupedView}">
+                                    <DataGrid ItemsSource="{Binding History.Pagination.CurrentPageLogs}"
+                                              SelectedItem="{Binding History.Pagination.SelectedLog, Mode=TwoWay}"
+                                              IsReadOnly="True"
+                                              AutoGenerateColumns="False"
+                                              GridLinesVisibility="All"
+                                              CanUserReorderColumns="True"
+                                              CanUserResizeColumns="True"
+                                              CanUserSortColumns="True"
+                                              RowBackground="#1E1E1E">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Timestamp"
+                                                                Binding="{Binding Timestamp, StringFormat='{}{0:dd.MM.yyyy HH:mm:ss}'}"
+                                                                Width="155" />
+                                            <DataGridTextColumn Header="Event ID"
+                                                                Binding="{Binding EventId}"
+                                                                Width="75" />
+                                            <DataGridTextColumn Header="Level"
+                                                                Binding="{Binding Level}"
+                                                                Width="95" />
+                                            <DataGridTextColumn Header="Source"
+                                                                Binding="{Binding Source}"
+                                                                Width="180" />
+                                            <DataGridTextColumn Header="Message"
+                                                                Binding="{Binding Message}"
+                                                                Width="*"
+                                                                MinWidth="300" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </ScrollViewer>
+
+                                <!-- Grouped view: one row per kind of event -->
+                                <DockPanel IsVisible="{Binding History.IsGroupedView}">
+                                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
+                                        <TextBlock Text="{Binding History.Groups.Summary}"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="#AAAAAA" />
+                                        <Button Content="Show events" Command="{Binding History.Groups.ShowEventsCommand}">
+                                            <ToolTip.Tip>List every entry of the selected kind of event</ToolTip.Tip>
+                                        </Button>
+                                        <Button Content="Mark as known" Command="{Binding History.Groups.MarkKnownCommand}">
+                                            <ToolTip.Tip>Acknowledge it: it is never reported as new again</ToolTip.Tip>
+                                        </Button>
+                                        <Button Content="Mute" Command="{Binding History.Groups.MuteCommand}">
+                                            <ToolTip.Tip>Hide it from monitoring and history; its entries are still stored</ToolTip.Tip>
+                                        </Button>
+                                        <Button Content="Clear mark" Command="{Binding History.Groups.ClearMarkCommand}" />
+                                    </StackPanel>
+
+                                    <DataGrid ItemsSource="{Binding History.Groups.Groups}"
+                                              SelectedItem="{Binding History.Groups.SelectedGroup, Mode=TwoWay}"
+                                              IsReadOnly="True"
+                                              AutoGenerateColumns="False"
+                                              GridLinesVisibility="All"
+                                              CanUserResizeColumns="True"
+                                              CanUserSortColumns="True"
+                                              RowBackground="#1E1E1E">
+                                        <DataGrid.Styles>
+                                            <Style Selector="TextBlock.new">
+                                                <Setter Property="Foreground" Value="#FF9F43" />
+                                            </Style>
+                                            <Style Selector="TextBlock.muted">
+                                                <Setter Property="Foreground" Value="#888888" />
+                                            </Style>
+                                        </DataGrid.Styles>
+                                        <DataGrid.Columns>
+                                            <DataGridTemplateColumn Header="Status" Width="90" SortMemberPath="Status">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate x:DataType="models:EventGroup">
+                                                        <TextBlock Text="{Binding Status}"
+                                                                   Classes.new="{Binding IsNew}"
+                                                                   Classes.muted="{Binding IsMuted}"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="10,0" />
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTextColumn Header="Count" Binding="{Binding Count}" Width="85" />
+                                            <DataGridTextColumn Header="Level" Binding="{Binding Level}" Width="90" />
+                                            <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="160" />
+                                            <DataGridTextColumn Header="Event ID" Binding="{Binding EventId}" Width="95" />
+                                            <DataGridTextColumn Header="First seen"
+                                                                Binding="{Binding FirstSeen, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}"
+                                                                Width="130" />
+                                            <DataGridTextColumn Header="Last seen"
+                                                                Binding="{Binding LastSeen, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}"
+                                                                Width="130" />
+                                            <DataGridTextColumn Header="Latest message"
+                                                                Binding="{Binding Message}"
+                                                                Width="*"
+                                                                MinWidth="150" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </DockPanel>
+
+                                <!-- Details of the selected entry (or of the latest entry of the selected group) -->
+                                <Border Grid.Row="1"
+                                        IsVisible="{Binding History.Details.IsVisible}"
+                                        Height="200"
+                                        Margin="0,8,0,0"
+                                        Background="#252525"
+                                        CornerRadius="5"
+                                        Padding="8,4,8,8">
+                                    <Grid>
+                                        <TabControl>
+                                            <TabControl.Styles>
+                                                <Style Selector="TabItem">
+                                                    <Setter Property="FontSize" Value="12" />
+                                                    <Setter Property="Padding" Value="10,4" />
+                                                    <Setter Property="MinHeight" Value="0" />
+                                                </Style>
+                                            </TabControl.Styles>
+
+                                            <TabItem Header="General">
+                                                <ScrollViewer>
+                                                    <ItemsControl ItemsSource="{Binding History.Details.General}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:EventField">
+                                                                <Grid ColumnDefinitions="110, *" Margin="0,2">
+                                                                    <TextBlock Text="{Binding Name}" Foreground="#AAAAAA" />
+                                                                    <SelectableTextBlock Grid.Column="1"
+                                                                                         Text="{Binding Value}"
+                                                                                         TextWrapping="Wrap" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </TabItem>
+
+                                            <TabItem Header="Data">
+                                                <Panel>
+                                                    <TextBlock Text="No event data: the entry was stored by an older version, or the event has no fields."
+                                                               IsVisible="{Binding !History.Details.HasFields}"
+                                                               Foreground="#AAAAAA"
+                                                               TextWrapping="Wrap" />
+                                                    <ScrollViewer IsVisible="{Binding History.Details.HasFields}">
+                                                        <ItemsControl ItemsSource="{Binding History.Details.Fields}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:EventField">
+                                                                <Grid ColumnDefinitions="200, *" Margin="0,2">
+                                                                    <TextBlock Text="{Binding Name}" Foreground="#AAAAAA" />
+                                                                    <SelectableTextBlock Grid.Column="1"
+                                                                                         Text="{Binding Value}"
+                                                                                         TextWrapping="Wrap" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </ScrollViewer>
+                                                </Panel>
+                                            </TabItem>
+
+                                            <TabItem Header="XML">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Top"
+                                                            HorizontalAlignment="Left"
+                                                            Content="Copy XML"
+                                                            Command="{Binding History.Details.CopyXmlCommand}"
+                                                            Margin="0,0,0,6" />
+                                                    <Panel>
+                                                        <TextBlock Text="The XML is not stored for entries saved by older versions."
+                                                                   IsVisible="{Binding !History.Details.HasXml}"
+                                                                   Foreground="#AAAAAA" />
+                                                        <ScrollViewer IsVisible="{Binding History.Details.HasXml}"
+                                                                      HorizontalScrollBarVisibility="Auto">
+                                                            <SelectableTextBlock Text="{Binding History.Details.Xml}"
+                                                                                 FontFamily="Consolas, Courier New, Monospace"
+                                                                                 FontSize="12" />
+                                                        </ScrollViewer>
+                                                    </Panel>
+                                                </DockPanel>
+                                            </TabItem>
+
+                                            <TabItem Header="Help">
+                                                <Panel>
+                                                    <TextBlock Text="{Binding History.Details.HelpMissingText}"
+                                                               IsVisible="{Binding !History.Details.HasHelp}"
+                                                               Foreground="#AAAAAA"
+                                                               TextWrapping="Wrap" />
+                                                    <ScrollViewer IsVisible="{Binding History.Details.HasHelp}">
+                                                        <StackPanel Spacing="6">
+                                                            <TextBlock Text="{Binding History.Details.Help.Title}"
+                                                                       FontWeight="Bold"
+                                                                       FontSize="14"
+                                                                       TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding History.Details.Help.Severity, StringFormat='Severity: {0}'}"
+                                                                       Foreground="#FF9F43" />
+                                                            <TextBlock Text="{Binding History.Details.Help.Meaning}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="What to do" FontWeight="SemiBold" Margin="0,4,0,0" />
+                                                            <TextBlock Text="{Binding History.Details.Help.Action}" TextWrapping="Wrap" />
+                                                            <HyperlinkButton Content="Microsoft documentation"
+                                                                             NavigateUri="{Binding History.Details.Help.Link}"
+                                                                             IsVisible="{Binding History.Details.Help.Link, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                                             Padding="0" />
+                                                        </StackPanel>
+                                                    </ScrollViewer>
+                                                </Panel>
+                                            </TabItem>
+                                        </TabControl>
+
+                                        <Button Content="✕"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                Padding="8,2"
+                                                Command="{Binding History.Details.CloseCommand}">
+                                            <ToolTip.Tip>Close the details (select another entry to open them again)</ToolTip.Tip>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                                </Grid>
+
+                                <!-- Pagination -->
+                                <Border Grid.Row="3" Background="#252525" CornerRadius="5" Padding="10"
+                                        IsVisible="{Binding !History.IsGroupedView}"
+                                        Margin="10,10,10,0">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
+                                        <Button Content="⏮ First"
+                                                Command="{Binding History.Pagination.FirstPageCommand}" Width="75" />
+                                        <Button Content="◀ Prev"
+                                                Command="{Binding History.Pagination.PreviousPageCommand}" Width="75" />
+                                        <Border Background="#333333" CornerRadius="3" Padding="10,5">
+                                            <TextBlock Text="{Binding History.Pagination.PageInfo}"
+                                                       VerticalAlignment="Center"
+                                                       FontWeight="Bold"
+                                                       MinWidth="180"
+                                                       TextAlignment="Center" />
+                                        </Border>
+                                        <Button Content="Next ▶"
+                                                Command="{Binding History.Pagination.NextPageCommand}" Width="75" />
+                                        <Button Content="Last ⏭"
+                                                Command="{Binding History.Pagination.LastPageCommand}" Width="75" />
+                                        <Separator Width="1" Background="#555555" Margin="5,0" />
+                                        <TextBlock Text="Per page:" VerticalAlignment="Center" Foreground="#AAAAAA" />
+                                        <ComboBox ItemsSource="{Binding History.Pagination.PageSizes}"
+                                                  SelectedItem="{Binding History.Pagination.PageSize}"
+                                                  Width="75" />
+                                        <Button Content="🔄 Refresh"
+                                                Command="{Binding History.Pagination.RefreshCommand}" Width="85" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+
+                    <!-- Status Bar with Monitoring Indicator -->
+                    <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="3" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="3" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Monitoring Indicator Line (Top) -->
+                        <Border Grid.Row="0"
+                                Background="#31A8FF"
+                                Margin="10,5,10,0"
+                                IsVisible="{Binding Monitoring.IsMonitoring}">
+                            <Border.Styles>
+                                <Style Selector="Border">
+                                    <Style.Animations>
+                                        <Animation Duration="0:0:2" IterationCount="Infinite">
+                                            <KeyFrame Cue="0%">
+                                                <Setter Property="Opacity" Value="0.5" />
+                                            </KeyFrame>
+                                            <KeyFrame Cue="50%">
+                                                <Setter Property="Opacity" Value="1" />
+                                            </KeyFrame>
+                                            <KeyFrame Cue="100%">
+                                                <Setter Property="Opacity" Value="0.5" />
+                                            </KeyFrame>
+                                        </Animation>
+                                    </Style.Animations>
+                                </Style>
+                            </Border.Styles>
+                        </Border>
+
+                        <!-- Status Bar -->
+                        <Border Grid.Row="1" Background="#333333" Padding="10" Margin="10,0,10,0" CornerRadius="3">
+                            <TextBlock Foreground="White"
+                                       FontSize="12"
+                                       TextAlignment="Center"
+                                       Text="{Binding Status.Message}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <!-- Monitoring Indicator Line (Bottom) -->
+                        <Border Grid.Row="2"
+                                Height="3"
+                                Background="#31A8FF"
+                                Margin="10,0,10,5"
+                                IsVisible="{Binding Monitoring.IsMonitoring}">
+                            <Border.Styles>
+                                <Style Selector="Border">
+                                    <Style.Animations>
+                                        <Animation Duration="0:0:2" IterationCount="Infinite">
+                                            <KeyFrame Cue="0%">
+                                                <Setter Property="Opacity" Value="0.5" />
+                                            </KeyFrame>
+                                            <KeyFrame Cue="50%">
+                                                <Setter Property="Opacity" Value="1" />
+                                            </KeyFrame>
+                                            <KeyFrame Cue="100%">
+                                                <Setter Property="Opacity" Value="0.5" />
+                                            </KeyFrame>
+                                        </Animation>
+                                    </Style.Animations>
+                                </Style>
+                            </Border.Styles>
+                        </Border>
+                    </Grid>
+
+                    <!-- Control Buttons -->
+                    <StackPanel Grid.Row="3" Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Spacing="20"
+                                Margin="10">
+                        <Button Command="{Binding Monitoring.StartCommand}" MinWidth="100" Height="40">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Image Source="{SvgImage /Assets/play.svg}" Height="16" Width="16" />
+                                <TextBlock Text="Start" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button Command="{Binding Monitoring.StopCommand}" MinWidth="100" Height="40">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Image Source="{SvgImage /Assets/pause.svg}" Height="16" Width="16" />
+                                <TextBlock Text="Stop" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Loading Indicator -->
+                    <Border Grid.Row="0" Grid.RowSpan="5"
+                            IsVisible="{Binding Status.IsBusy}"
+                            Background="#80000000"
+                            ZIndex="1000">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                            <TextBlock Text="Loading..."
+                                       Foreground="White"
+                                       FontSize="20"
+                                       FontWeight="Bold" />
+                            <ProgressBar IsIndeterminate="True" Width="200" Height="6" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- Dashboard Tab -->
+            <TabItem Header="Dashboard">
+                <views:DashboardView DataContext="{Binding Dashboard}" />
+            </TabItem>
+
+            <!-- Security Tab (index MainWindowViewModel.SecurityTabIndex) -->
+            <TabItem Header="Security">
+                <Grid RowDefinitions="Auto, *">
+                    <Border Grid.Row="0"
+                            IsVisible="{Binding Security.NeedsElevation}"
+                            Background="#4A3A10"
+                            CornerRadius="5"
+                            Padding="12"
+                            Margin="10,5,10,0">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock Text="⚠ Reading this computer's Security log requires administrator rights."
+                                       VerticalAlignment="Center"
+                                       Foreground="White" />
+                            <Button Content="Restart as Administrator" Command="{Binding RestartAsAdministratorCommand}" />
+                            <Button Content="Open .evtx..." Command="{Binding Security.OpenFileCommand}">
+                                <ToolTip.Tip>Analyze an exported Security log instead (no administrator rights needed)</ToolTip.Tip>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <views:SecurityView Grid.Row="1" DataContext="{Binding Security}" />
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>

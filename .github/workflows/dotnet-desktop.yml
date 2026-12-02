@@ -10,9 +10,8 @@ on:
     workflow_dispatch:
 
 env:
-    DOTNET_VERSION: '9.0.x'
-    SOLUTION_NAME: 'LogAnalyzerForWindows.sln'
-    PROJECT_PATH: 'LogAnalyzerForWindows/LogAnalyzerForWindows.csproj'
+    SOLUTION_NAME: 'LogAnalyzerForWindows.slnx'
+    PROJECT_PATH: 'src/LogAnalyzerForWindows/LogAnalyzerForWindows.csproj'
     ARTIFACT_NAME: 'AzioEventLogAnalyzer'
     EXE_NAME: 'AzioEventLogAnalyzer.exe'
 
@@ -26,20 +25,17 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Restore dependencies
               run: dotnet restore ${{ env.SOLUTION_NAME }}
-
-            - name: Fix code formatting
-              run: dotnet format ${{ env.SOLUTION_NAME }} --verbosity diagnostic
 
             - name: Check code formatting
               run: dotnet format ${{ env.SOLUTION_NAME }} --verify-no-changes --verbosity diagnostic
@@ -66,17 +62,17 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Cache NuGet packages
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: ~/.nuget/packages
                   key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
@@ -91,33 +87,31 @@ jobs:
                   dotnet build ${{ env.SOLUTION_NAME }} `
                     --configuration ${{ matrix.configuration }} `
                     --no-restore `
-                    /p:ContinuousIntegrationBuild=true `
-                    /p:AssemblyName=AzioEventLogAnalyzer
+                    /p:ContinuousIntegrationBuild=true
 
-            - name: Run Unit Tests
+            - name: Run Tests
               if: matrix.configuration == 'Release'
               run: |
-                  dotnet test ${{ env.SOLUTION_NAME }} `
+                  dotnet test --solution ${{ env.SOLUTION_NAME }} `
                     --configuration ${{ matrix.configuration }} `
                     --no-build `
-                    --verbosity normal `
-                    --logger "trx;LogFileName=test-results.trx" `
+                    --report-xunit-trx `
+                    --report-xunit-trx-filename test-results.trx `
                     --results-directory ./TestResults
-              continue-on-error: true
 
             - name: Upload Test Results
               if: always() && matrix.configuration == 'Release'
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: test-results
                   path: TestResults/**/*.trx
                   retention-days: 7
 
             - name: Upload Build Artifacts (${{ matrix.configuration }})
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: Build-Artifacts-${{ matrix.configuration }}
-                  path: LogAnalyzerForWindows/bin/${{ matrix.configuration }}
+                  path: src/LogAnalyzerForWindows/bin/${{ matrix.configuration }}
                   retention-days: 7
 
     # ============================================
@@ -131,12 +125,12 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Restore dependencies
               run: dotnet restore ${{ env.SOLUTION_NAME }}
@@ -147,7 +141,8 @@ jobs:
                   if ("${{ github.ref }}" -match "refs/tags/v(.*)") {
                     $version = $matches[1]
                   } else {
-                    $version = "1.4.0-dev.${{ github.run_number }}"
+                    $projectVersion = dotnet msbuild ${{ env.PROJECT_PATH }} -getProperty:Version
+                    $version = "$projectVersion-dev.${{ github.run_number }}"
                   }
                   echo "version=$version" >> $env:GITHUB_OUTPUT
                   echo "Version: $version"
@@ -209,7 +204,7 @@ jobs:
                   echo "ZIP size: $zipSizeMB MB"
 
             - name: Upload Build Artifact
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: ${{ env.ARTIFACT_NAME }}-win-x64
                   path: ${{ env.ARTIFACT_NAME }}-v${{ steps.version.outputs.version }}-win-x64.zip
@@ -238,7 +233,7 @@ jobs:
                   - Real-time Windows Event Log monitoring
                   - Database mode with Entity Framework Core
                   - Email integration with SMTP support
-                  - Multi-format export (TXT, JSON, Excel)
+                  - Multi-format export (TXT, JSON)
                   - Automatic log archiving
 
                   Build Date: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss UTC")
@@ -262,10 +257,10 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Download artifacts
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: ${{ env.ARTIFACT_NAME }}-win-x64
                   path: ./artifacts
@@ -295,7 +290,7 @@ jobs:
                   1. Download the ``${{ env.ARTIFACT_NAME }}-$version-win-x64.zip`` file below
                   2. Extract to any folder
                   3. Run ``${{ env.EXE_NAME }}``
-                  4. (Optional) Run as Administrator for full access to Security logs
+                  4. (Optional) Use **Restart as Administrator** in the app to read the Security log
 
                   ## Features
 
@@ -315,14 +310,14 @@ jobs:
                   - **.NET Runtime**: Not required (self-contained)
                   - **Disk Space**: ~100 MB
                   - **RAM**: 256 MB minimum, 512 MB recommended
-                  - **Permissions**: Administrator rights for Security log access
+                  - **Permissions**: Standard user; administrator rights only for the Security log (requested on demand)
 
                   ## ⚡ Performance
 
                   This build uses **Hybrid approach**:
                   - ✅ ReadyToRun compilation for 30-40% faster startup
                   - ✅ No trimming = full compatibility with EF Core and JSON serialization
-                  - ✅ Optimized garbage collection (Server GC)
+                  - ✅ Workstation concurrent garbage collection for a responsive UI
                   - ✅ Tiered compilation for runtime optimization
                   - ✅ Embedded debug symbols for better diagnostics
 
@@ -330,13 +325,13 @@ jobs:
 
                   - **SHA256 Checksum**: Available in artifact details and BUILD_INFO.txt
                   - Verify the hash after download to ensure file integrity
-                  - Supports running as Administrator for elevated log access
+                  - Runs with standard user rights; asks for administrator rights only when needed
                   - Encrypted credential storage using Windows Data Protection API
                   - No telemetry or external data transmission
 
                   ## Known Issues
 
-                  - First-time administrator access may require UAC prompt
+                  - Reading the Security log shows a UAC prompt
                   - Large event logs (100K+ entries) may take time to load in database mode
 
                   ## Usage Tips
@@ -344,11 +339,9 @@ jobs:
                   - Use **Real-time mode** for monitoring current system events
                   - Use **Database mode** for analyzing historical logs with filters
                   - Configure SMTP settings for automated email alerts
-                  - Export to Excel for detailed analysis in spreadsheet applications
+                  - Export to JSON for analysis in other tools
 
                   ---
-
-                  **Full Changelog**: https://github.com/${{ github.repository }}/compare/v1.3.0...$version
 
                   **Support**: For issues or questions, please visit [Issues](https://github.com/${{ github.repository }}/issues)
                   "@
@@ -356,7 +349,7 @@ jobs:
                   $notes | Out-File -FilePath release_notes.md -Encoding utf8
 
             - name: Create GitHub Release
-              uses: softprops/action-gh-release@v2
+              uses: softprops/action-gh-release@v3
               with:
                   files: ./artifacts/*.zip
                   body_path: release_notes.md
@@ -378,12 +371,12 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: ${{ env.DOTNET_VERSION }}
+                  global-json-file: global.json
 
             - name: Restore dependencies
               run: dotnet restore ${{ env.SOLUTION_NAME }}
@@ -399,7 +392,6 @@ jobs:
                   } else {
                     Write-Output "✅ No vulnerable packages found"
                   }
-              continue-on-error: true
 
     # ============================================
     # Job 6: Dependency Review (PRs only)
@@ -414,10 +406,10 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Dependency Review
-              uses: actions/dependency-review-action@v4
+              uses: actions/dependency-review-action@v5
               with:
                   fail-on-severity: moderate
                   deny-licenses: GPL-2.0, GPL-3.0

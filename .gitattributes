@@ -5,6 +5,7 @@
 *.cs text eol=crlf
 *.csproj text eol=crlf
 *.sln text eol=crlf
+*.slnx text eol=crlf
 *.props text eol=crlf
 *.targets text eol=crlf
 *.config text eol=crlf
