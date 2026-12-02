@@ -49,6 +49,25 @@ public sealed class EventStorageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetEntryAsync_StoredEntry_ReturnsItWithItsXml()
+    {
+        // Arrange
+        var repository = _database.CreateRepository();
+        await repository.SaveLogsAsync([DetailedEntry(1, "Disk error")], "Session_A", Ct);
+        var (logs, _) = await repository.GetLogsAsync(1, 10, cancellationToken: Ct);
+        var id = Assert.Single(logs).Id!.Value;
+
+        // Act
+        var entry = await repository.GetEntryAsync(id, Ct);
+        var missing = await repository.GetEntryAsync(id + 1, Ct);
+
+        // Assert
+        Assert.Equal(Xml, entry?.Xml);
+        Assert.Equal("Disk error", entry?.Message);
+        Assert.Null(missing);
+    }
+
+    [Fact]
     public async Task DeleteSessionAsync_EntriesWithDetails_DeletesTheDetailsToo()
     {
         // Arrange

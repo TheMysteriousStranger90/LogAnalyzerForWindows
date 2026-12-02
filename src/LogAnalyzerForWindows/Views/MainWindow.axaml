@@ -285,10 +285,11 @@
                                 </Border>
 
                                 <!-- Data Grid -->
-                                <Grid Grid.Row="2" Margin="10,10,10,0">
+                                <Grid Grid.Row="2" Margin="10,10,10,0" RowDefinitions="*, Auto">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               IsVisible="{Binding !History.IsGroupedView}">
                                     <DataGrid ItemsSource="{Binding History.Pagination.CurrentPageLogs}"
+                                              SelectedItem="{Binding History.Pagination.SelectedLog, Mode=TwoWay}"
                                               IsReadOnly="True"
                                               AutoGenerateColumns="False"
                                               GridLinesVisibility="All"
@@ -381,6 +382,122 @@
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </DockPanel>
+
+                                <!-- Details of the selected entry (or of the latest entry of the selected group) -->
+                                <Border Grid.Row="1"
+                                        IsVisible="{Binding History.Details.IsVisible}"
+                                        Height="200"
+                                        Margin="0,8,0,0"
+                                        Background="#252525"
+                                        CornerRadius="5"
+                                        Padding="8,4,8,8">
+                                    <Grid>
+                                        <TabControl>
+                                            <TabControl.Styles>
+                                                <Style Selector="TabItem">
+                                                    <Setter Property="FontSize" Value="12" />
+                                                    <Setter Property="Padding" Value="10,4" />
+                                                    <Setter Property="MinHeight" Value="0" />
+                                                </Style>
+                                            </TabControl.Styles>
+
+                                            <TabItem Header="General">
+                                                <ScrollViewer>
+                                                    <ItemsControl ItemsSource="{Binding History.Details.General}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:EventField">
+                                                                <Grid ColumnDefinitions="110, *" Margin="0,2">
+                                                                    <TextBlock Text="{Binding Name}" Foreground="#AAAAAA" />
+                                                                    <SelectableTextBlock Grid.Column="1"
+                                                                                         Text="{Binding Value}"
+                                                                                         TextWrapping="Wrap" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </TabItem>
+
+                                            <TabItem Header="Data">
+                                                <Panel>
+                                                    <TextBlock Text="No event data: the entry was stored by an older version, or the event has no fields."
+                                                               IsVisible="{Binding !History.Details.HasFields}"
+                                                               Foreground="#AAAAAA"
+                                                               TextWrapping="Wrap" />
+                                                    <ScrollViewer IsVisible="{Binding History.Details.HasFields}">
+                                                        <ItemsControl ItemsSource="{Binding History.Details.Fields}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:EventField">
+                                                                <Grid ColumnDefinitions="200, *" Margin="0,2">
+                                                                    <TextBlock Text="{Binding Name}" Foreground="#AAAAAA" />
+                                                                    <SelectableTextBlock Grid.Column="1"
+                                                                                         Text="{Binding Value}"
+                                                                                         TextWrapping="Wrap" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </ScrollViewer>
+                                                </Panel>
+                                            </TabItem>
+
+                                            <TabItem Header="XML">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Top"
+                                                            HorizontalAlignment="Left"
+                                                            Content="Copy XML"
+                                                            Command="{Binding History.Details.CopyXmlCommand}"
+                                                            Margin="0,0,0,6" />
+                                                    <Panel>
+                                                        <TextBlock Text="The XML is not stored for entries saved by older versions."
+                                                                   IsVisible="{Binding !History.Details.HasXml}"
+                                                                   Foreground="#AAAAAA" />
+                                                        <ScrollViewer IsVisible="{Binding History.Details.HasXml}"
+                                                                      HorizontalScrollBarVisibility="Auto">
+                                                            <SelectableTextBlock Text="{Binding History.Details.Xml}"
+                                                                                 FontFamily="Consolas, Courier New, Monospace"
+                                                                                 FontSize="12" />
+                                                        </ScrollViewer>
+                                                    </Panel>
+                                                </DockPanel>
+                                            </TabItem>
+
+                                            <TabItem Header="Help">
+                                                <Panel>
+                                                    <TextBlock Text="{Binding History.Details.HelpMissingText}"
+                                                               IsVisible="{Binding !History.Details.HasHelp}"
+                                                               Foreground="#AAAAAA"
+                                                               TextWrapping="Wrap" />
+                                                    <ScrollViewer IsVisible="{Binding History.Details.HasHelp}">
+                                                        <StackPanel Spacing="6">
+                                                            <TextBlock Text="{Binding History.Details.Help.Title}"
+                                                                       FontWeight="Bold"
+                                                                       FontSize="14"
+                                                                       TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding History.Details.Help.Severity, StringFormat='Severity: {0}'}"
+                                                                       Foreground="#FF9F43" />
+                                                            <TextBlock Text="{Binding History.Details.Help.Meaning}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="What to do" FontWeight="SemiBold" Margin="0,4,0,0" />
+                                                            <TextBlock Text="{Binding History.Details.Help.Action}" TextWrapping="Wrap" />
+                                                            <HyperlinkButton Content="Microsoft documentation"
+                                                                             NavigateUri="{Binding History.Details.Help.Link}"
+                                                                             IsVisible="{Binding History.Details.Help.Link, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                                             Padding="0" />
+                                                        </StackPanel>
+                                                    </ScrollViewer>
+                                                </Panel>
+                                            </TabItem>
+                                        </TabControl>
+
+                                        <Button Content="✕"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                Padding="8,2"
+                                                Command="{Binding History.Details.CloseCommand}">
+                                            <ToolTip.Tip>Close the details (select another entry to open them again)</ToolTip.Tip>
+                                        </Button>
+                                    </Grid>
+                                </Border>
                                 </Grid>
 
                                 <!-- Pagination -->

@@ -1,0 +1,810 @@
+﻿[
+  {
+    "providers": ["Microsoft-Windows-Kernel-Power"],
+    "eventId": 41,
+    "severity": "High",
+    "title": "Unexpected restart: the system rebooted without shutting down cleanly",
+    "meaning": "Windows started again without a clean shutdown before it: a crash (blue screen), a hang that ended with a forced power-off, a power loss, or holding the power button. The event itself does not say which.",
+    "action": "Look at the BugcheckCode field: a non-zero value means a blue screen (see the BugCheck 1001 event at the same time). Zero usually means power loss or a forced power-off: check the power supply, cables, UPS and temperatures. If it repeats, update chipset, storage and graphics drivers and the BIOS/UEFI."
+  },
+  {
+    "providers": ["EventLog"],
+    "eventId": 6005,
+    "severity": "Info",
+    "title": "The event log service was started",
+    "meaning": "Logged at every boot. Useful as a marker of when the computer started.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["EventLog"],
+    "eventId": 6006,
+    "severity": "Info",
+    "title": "The event log service was stopped (clean shutdown)",
+    "meaning": "Logged when Windows shuts down or restarts normally.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["EventLog"],
+    "eventId": 6008,
+    "severity": "High",
+    "title": "The previous system shutdown was unexpected",
+    "meaning": "At boot Windows found that the previous session did not end with a clean shutdown: crash, power loss or forced power-off. It usually appears together with Kernel-Power 41.",
+    "action": "Check the events just before the time given in the message, and look for BugCheck 1001 (blue screen). Repeated occurrences point to power, overheating, hardware or driver problems."
+  },
+  {
+    "providers": ["EventLog"],
+    "eventId": 6009,
+    "severity": "Info",
+    "title": "Operating system version at boot",
+    "meaning": "Logged at every boot with the Windows version and build.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["EventLog"],
+    "eventId": 6013,
+    "severity": "Info",
+    "title": "System uptime",
+    "meaning": "Logged once a day with the number of seconds since the last boot.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["Microsoft-Windows-WER-SystemErrorReporting", "BugCheck"],
+    "eventId": 1001,
+    "severity": "Critical",
+    "title": "The computer rebooted after a bug check (blue screen)",
+    "meaning": "Windows stopped with a blue screen. The message gives the bug check code and parameters and where the memory dump was saved.",
+    "action": "Note the bug check code and search for it. Open the dump (C:\\Windows\\MEMORY.DMP or C:\\Windows\\Minidump) in WinDbg with !analyze -v to find the driver involved. Update or roll back that driver, check the memory (Windows Memory Diagnostic) and the disk."
+  },
+  {
+    "providers": ["Microsoft-Windows-Kernel-General"],
+    "eventId": 12,
+    "severity": "Info",
+    "title": "The operating system started",
+    "meaning": "Logged at boot with the system start time.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["Microsoft-Windows-Kernel-General"],
+    "eventId": 13,
+    "severity": "Info",
+    "title": "The operating system is shutting down",
+    "meaning": "Logged during a normal shutdown or restart.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7000,
+    "severity": "Medium",
+    "title": "A service failed to start",
+    "meaning": "The service could not be started; the message gives the error (for example, the file was not found or access was denied).",
+    "action": "Check the error in the message. If the service belongs to an uninstalled program, set it to Disabled or reinstall the program. Otherwise check the service account, its executable path (services.msc) and its dependencies."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7001,
+    "severity": "Medium",
+    "title": "A service depends on another service that failed to start",
+    "meaning": "This service could not start because a service it depends on did not start.",
+    "action": "Find the failed dependency (named in the message) and fix it first; this event then disappears too."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7009,
+    "severity": "Medium",
+    "title": "Timeout waiting for a service to connect",
+    "meaning": "The service did not report that it started within the allowed time (usually 30 seconds). Common at boot on slow disks or when the system is busy.",
+    "action": "If the service works later, it can usually be ignored. If it fails every time, set it to Automatic (Delayed Start), update the program, or check the disk and startup load."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7011,
+    "severity": "Low",
+    "title": "Timeout waiting for a transaction response from a service",
+    "meaning": "The service did not answer a control request (start, stop, status) in time. It was busy or hung.",
+    "action": "Occasional occurrences can be ignored. If it repeats for the same service, update or reinstall the program that owns it."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7022,
+    "severity": "Medium",
+    "title": "A service hung on starting",
+    "meaning": "The service started but never reported that it was running.",
+    "action": "Restart the service or the computer; if it repeats, update or reinstall the program, and check its dependencies."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7023,
+    "severity": "Medium",
+    "title": "A service terminated with an error",
+    "meaning": "The service stopped and returned a Windows error code (given in the message).",
+    "action": "Look up the error in the message. If the service is not needed on this computer, consider disabling it; otherwise update or reinstall the program that owns it."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7024,
+    "severity": "Medium",
+    "title": "A service terminated with a service-specific error",
+    "meaning": "The service stopped with an error code defined by the service itself.",
+    "action": "Look for the service's own log or documentation for the code. Restart the service; if it repeats, update or reinstall its program."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7026,
+    "severity": "Low",
+    "title": "Boot-start or system-start drivers failed to load",
+    "meaning": "One or more drivers set to load at boot did not load; often leftovers of removed hardware or software.",
+    "action": "Check the driver names in the message. Leftovers of uninstalled software can be removed; for current hardware, reinstall the driver."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7031,
+    "severity": "High",
+    "title": "A service terminated unexpectedly (recovery action taken)",
+    "meaning": "The service process crashed. Windows performed the configured recovery action, usually a restart of the service.",
+    "action": "Look in the Application log at the same time for Application Error 1000 or .NET Runtime 1026 for the crash cause. Update or reinstall the program; repeated crashes mean the service is unstable."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7034,
+    "severity": "High",
+    "title": "A service terminated unexpectedly",
+    "meaning": "The service process crashed and no recovery action is configured.",
+    "action": "Check the Application log for the crash (Application Error 1000). Consider setting a restart recovery action (services.msc, Recovery tab) and update the program."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7036,
+    "severity": "Info",
+    "title": "A service entered the running or stopped state",
+    "meaning": "A normal state change. Very frequent.",
+    "action": "No action needed; mute this kind of event if it clutters the view."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7040,
+    "severity": "Info",
+    "title": "The start type of a service was changed",
+    "meaning": "A service was switched between automatic, manual and disabled start; updates and installers do this routinely.",
+    "action": "Usually no action. Check it if an important service (for example, an antivirus) was disabled and you did not expect it."
+  },
+  {
+    "providers": ["Service Control Manager", "Microsoft-Windows-Service Control Manager"],
+    "eventId": 7045,
+    "severity": "Medium",
+    "title": "A service was installed",
+    "meaning": "A new service or driver was installed. Normal when installing software, but also a common persistence technique of malware.",
+    "action": "Check that the service name and file path belong to software you installed. Investigate unknown services, especially ones running from temporary or user folders."
+  },
+  {
+    "providers": ["disk"],
+    "eventId": 7,
+    "severity": "High",
+    "title": "The disk has a bad block",
+    "meaning": "The disk reported a sector that cannot be read reliably.",
+    "action": "Back up your data now. Check the disk's S.M.A.R.T. status (manufacturer tool or CrystalDiskInfo), run chkdsk /r, and plan to replace the disk if errors continue."
+  },
+  {
+    "providers": ["disk"],
+    "eventId": 11,
+    "severity": "High",
+    "title": "The disk controller reported an error",
+    "meaning": "An I/O error between Windows and the disk: cable, port, controller driver or the disk itself.",
+    "action": "Back up your data. Check or replace the SATA/USB cable and port, update the storage controller driver, and check the disk's S.M.A.R.T. status."
+  },
+  {
+    "providers": ["disk"],
+    "eventId": 51,
+    "severity": "High",
+    "title": "An error was detected during a paging operation",
+    "meaning": "A read or write to the page file or a memory-mapped file failed on this disk.",
+    "action": "Treat like a disk error: back up your data, check cables and S.M.A.R.T. status. On USB disks, also check the power and the cable."
+  },
+  {
+    "providers": ["disk"],
+    "eventId": 153,
+    "severity": "Medium",
+    "title": "An I/O operation was retried",
+    "meaning": "The disk did not complete a request in time and Windows retried it. Occasional retries happen; many point to a failing disk, cable or controller.",
+    "action": "If it repeats, check the disk's S.M.A.R.T. status, cables and controller driver."
+  },
+  {
+    "providers": ["disk"],
+    "eventId": 157,
+    "severity": "Medium",
+    "title": "A disk was surprise removed",
+    "meaning": "The disk disappeared without being safely removed: an unplugged USB disk, a loose cable or a disk that dropped off the bus.",
+    "action": "Normal for unplugged USB drives. For internal disks, check the cable and power, and the disk's health."
+  },
+  {
+    "providers": ["Microsoft-Windows-Ntfs", "Ntfs"],
+    "eventId": 55,
+    "severity": "High",
+    "title": "The file system structure on the disk is corrupt",
+    "meaning": "NTFS found damaged metadata on the volume named in the message.",
+    "action": "Back up your data, then run chkdsk <drive>: /f (the system drive is checked at the next restart). If it repeats, check the disk's health."
+  },
+  {
+    "providers": ["Microsoft-Windows-Ntfs", "Ntfs"],
+    "eventId": 98,
+    "severity": "Info",
+    "title": "Volume health check result",
+    "meaning": "NTFS reports the state of a volume, usually at mount time; the message says whether it is healthy or needs a scan or repair.",
+    "action": "No action if the volume is healthy. If a scan or repair is requested, run chkdsk on that volume."
+  },
+  {
+    "providers": ["Microsoft-Windows-Ntfs", "Ntfs"],
+    "eventId": 137,
+    "severity": "Medium",
+    "title": "The default transaction resource manager encountered an error",
+    "meaning": "NTFS transactional metadata (TxF) on the volume hit a non-retryable error, often after an unclean shutdown.",
+    "action": "Usually harmless if it is rare. If it repeats, run chkdsk on the volume."
+  },
+  {
+    "providers": ["volsnap"],
+    "eventId": 25,
+    "severity": "Medium",
+    "title": "Shadow copies were deleted because the storage could not grow",
+    "meaning": "Older restore points/shadow copies of the volume were deleted to make room.",
+    "action": "If you rely on restore points or previous versions, increase the shadow storage (System Protection settings, or vssadmin resize shadowstorage)."
+  },
+  {
+    "providers": ["volsnap"],
+    "eventId": 36,
+    "severity": "Medium",
+    "title": "Shadow copies were aborted because the storage could not grow",
+    "meaning": "The shadow copies of the volume were dropped because the shadow storage reached its limit or the disk is full. Restore points may be missing.",
+    "action": "Free disk space or increase the shadow storage limit (System Protection settings, or vssadmin resize shadowstorage). If you do not use restore points, this can be ignored."
+  },
+  {
+    "providers": ["Application Error"],
+    "eventId": 1000,
+    "severity": "Medium",
+    "title": "An application crashed",
+    "meaning": "A program stopped because of an unhandled error. The message names the faulting application, the faulting module and the exception code (0xc0000005 is an access violation).",
+    "action": "If the faulting module belongs to the program, update or reinstall it. If it is a system or third-party DLL (graphics driver, antivirus hook, shell extension), update that component. Repeated crashes of many programs can point to memory problems."
+  },
+  {
+    "providers": ["Application Hang"],
+    "eventId": 1002,
+    "severity": "Medium",
+    "title": "An application stopped responding and was closed",
+    "meaning": "The program did not respond and was ended (by the user or Windows).",
+    "action": "Update the program. If it happens often, check for slow disks, network drives or add-ins used by the program."
+  },
+  {
+    "providers": [".NET Runtime"],
+    "eventId": 1026,
+    "severity": "Medium",
+    "title": "A .NET application ended because of an unhandled exception",
+    "meaning": "The message contains the application name, the exception type and the stack trace.",
+    "action": "The exception and stack trace show where the program failed. Update the program or send the details to its vendor."
+  },
+  {
+    "providers": ["Windows Error Reporting"],
+    "eventId": 1001,
+    "severity": "Info",
+    "title": "Windows Error Reporting fault bucket",
+    "meaning": "Windows recorded a problem report (crash, hang or other failure). The message shows the problem type and the files collected.",
+    "action": "Look for the related crash event (for example Application Error 1000) at the same time. The report itself needs no action."
+  },
+  {
+    "providers": ["Microsoft-Windows-WindowsUpdateClient"],
+    "eventId": 19,
+    "severity": "Info",
+    "title": "An update was installed successfully",
+    "meaning": "Windows Update installed the update named in the message.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["Microsoft-Windows-WindowsUpdateClient"],
+    "eventId": 20,
+    "severity": "Medium",
+    "title": "An update failed to install",
+    "meaning": "Windows Update could not install the update named in the message; the error code says why.",
+    "action": "Retry from Settings > Windows Update. If it keeps failing, search for the error code, run the Windows Update troubleshooter, and check free disk space."
+  },
+  {
+    "providers": ["Microsoft-Windows-WindowsUpdateClient"],
+    "eventId": 43,
+    "severity": "Info",
+    "title": "Installation of an update started",
+    "meaning": "Windows Update started installing the update named in the message.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["Microsoft-Windows-WHEA-Logger"],
+    "eventId": 17,
+    "severity": "Medium",
+    "title": "Corrected hardware error (PCI Express)",
+    "meaning": "The hardware detected and corrected an error on a PCI Express link. Often caused by link power management with some devices.",
+    "action": "Occasional entries are harmless. Frequent ones: update the BIOS/UEFI and chipset drivers; disabling PCIe Link State Power Management in the power plan often stops them."
+  },
+  {
+    "providers": ["Microsoft-Windows-WHEA-Logger"],
+    "eventId": 18,
+    "severity": "Critical",
+    "title": "Fatal hardware error (machine check)",
+    "meaning": "The processor reported an uncorrectable hardware error; the computer usually crashed or restarted.",
+    "action": "Remove overclocking, check cooling and temperatures, update the BIOS/UEFI, test the memory and check the power supply. Repeated errors point to failing hardware."
+  },
+  {
+    "providers": ["Microsoft-Windows-WHEA-Logger"],
+    "eventId": 19,
+    "severity": "Medium",
+    "title": "Corrected hardware error (processor or cache)",
+    "meaning": "The processor detected and corrected an internal error.",
+    "action": "Occasional entries are harmless. Frequent ones: remove overclocking or undervolting, update the BIOS/UEFI, check temperatures."
+  },
+  {
+    "providers": ["Microsoft-Windows-WHEA-Logger"],
+    "eventId": 47,
+    "severity": "Medium",
+    "title": "Corrected hardware error (memory)",
+    "meaning": "A memory error was detected and corrected by ECC.",
+    "action": "Repeated entries point to a failing memory module: test the memory and replace the module named by the error if it continues."
+  },
+  {
+    "providers": ["Microsoft-Windows-DistributedCOM", "DCOM"],
+    "eventId": 10016,
+    "severity": "Low",
+    "title": "DCOM permission settings do not grant local activation",
+    "meaning": "A component tried to start a COM server without the permission configured for it. Microsoft documents these events for built-in Windows components as expected and safe to ignore.",
+    "action": "Usually no action; mute this kind of event. Investigate only if a specific program fails at the same time."
+  },
+  {
+    "providers": ["Microsoft-Windows-DistributedCOM", "DCOM"],
+    "eventId": 10010,
+    "severity": "Low",
+    "title": "A DCOM server did not register within the required timeout",
+    "meaning": "A COM server was started but did not register in time. Often harmless at boot or for background apps.",
+    "action": "Usually no action. If a specific program fails at the same time, update or reinstall it."
+  },
+  {
+    "providers": ["Schannel"],
+    "eventId": 36887,
+    "severity": "Low",
+    "title": "A fatal TLS alert was received from the remote endpoint",
+    "meaning": "A TLS connection was refused or broken by the other side; the alert code says why (for example, 40 handshake failure, 46 certificate unknown, 70 protocol version).",
+    "action": "Usually harmless noise from programs that retry connections. Investigate only if a specific connection fails."
+  },
+  {
+    "providers": ["Schannel"],
+    "eventId": 36874,
+    "severity": "Low",
+    "title": "TLS connection request with no supported cipher suites",
+    "meaning": "A client tried to connect with only cipher suites or protocol versions this computer does not allow.",
+    "action": "Expected when old clients connect to a hardened server. Check it if a legitimate client cannot connect."
+  },
+  {
+    "providers": ["Microsoft-Windows-Time-Service"],
+    "eventId": 129,
+    "severity": "Low",
+    "title": "The time client could not find a domain time source",
+    "meaning": "NtpClient could not set a domain peer as time source because of a discovery error.",
+    "action": "On a domain computer, check the connection to a domain controller. On a standalone computer this can be ignored if the time is correct."
+  },
+  {
+    "providers": ["Microsoft-Windows-Time-Service"],
+    "eventId": 134,
+    "severity": "Low",
+    "title": "The time server name could not be resolved",
+    "meaning": "NtpClient could not use a manually configured time server because its name could not be resolved (usually no network at that moment).",
+    "action": "Usually harmless at boot or after resuming from sleep. If the clock drifts, check DNS and the configured time server."
+  },
+  {
+    "providers": ["Microsoft-Windows-DNS-Client"],
+    "eventId": 1014,
+    "severity": "Low",
+    "title": "Name resolution timed out",
+    "meaning": "None of the configured DNS servers answered for the name in the message.",
+    "action": "Occasional entries (after sleep, Wi-Fi changes, VPN) are normal. Frequent ones: check the DNS servers configured on the network adapter and the router."
+  },
+  {
+    "providers": ["Microsoft-Windows-User Profiles Service"],
+    "eventId": 1511,
+    "severity": "High",
+    "title": "Logged on with a temporary profile",
+    "meaning": "Windows could not load the user's profile and created a temporary one. Changes made in it are lost at sign-out.",
+    "action": "Do not save work in the temporary profile. Restart; if it persists, check the user's ProfileList registry entry (a .bak duplicate) and the profile folder's permissions, or restore the profile from backup."
+  },
+  {
+    "providers": ["Microsoft-Windows-User Profiles Service"],
+    "eventId": 1515,
+    "severity": "Medium",
+    "title": "The user's profile was backed up",
+    "meaning": "Windows backed up the profile and will try the backup at the next sign-in, after a problem loading the registry hive.",
+    "action": "Watch for event 1511 or settings that do not persist. Check the disk if this repeats."
+  },
+  {
+    "providers": ["Microsoft-Windows-Resource-Exhaustion-Detector"],
+    "eventId": 2004,
+    "severity": "High",
+    "title": "Low virtual memory",
+    "meaning": "Windows ran low on commit memory (RAM plus page file). The message lists the programs using the most memory.",
+    "action": "Close or restart the programs listed; a single program growing over time has a memory leak. Make sure the page file is system-managed and the system disk has free space."
+  },
+  {
+    "providers": ["VSS"],
+    "eventId": 8193,
+    "severity": "Medium",
+    "title": "Volume Shadow Copy Service error",
+    "meaning": "VSS hit an unexpected error calling a routine; backups or restore points may fail.",
+    "action": "Check that backups and System Protection still work. Restart the Volume Shadow Copy service; repeated errors often relate to a third-party VSS writer or provider (vssadmin list writers)."
+  },
+  {
+    "providers": ["VSS"],
+    "eventId": 8224,
+    "severity": "Info",
+    "title": "The VSS service is shutting down due to idle timeout",
+    "meaning": "The service stops itself when it is not in use.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["VSS"],
+    "eventId": 12289,
+    "severity": "Medium",
+    "title": "Volume Shadow Copy Service error (device I/O)",
+    "meaning": "VSS received an unexpected error from a device request, often for a volume that is not a normal fixed disk.",
+    "action": "If backups and restore points work, it can usually be ignored. Otherwise check the volume named in the message."
+  },
+  {
+    "providers": ["MsiInstaller"],
+    "eventId": 1033,
+    "severity": "Info",
+    "title": "Windows Installer installed a product",
+    "meaning": "A program was installed; the message gives its name, version and the installation status (0 means success).",
+    "action": "No action needed unless you did not expect the installation."
+  },
+  {
+    "providers": ["MsiInstaller"],
+    "eventId": 1034,
+    "severity": "Info",
+    "title": "Windows Installer removed a product",
+    "meaning": "A program was uninstalled; the message gives its name and the removal status (0 means success).",
+    "action": "No action needed unless you did not expect the removal."
+  },
+  {
+    "providers": ["MsiInstaller"],
+    "eventId": 11707,
+    "severity": "Info",
+    "title": "Installation completed successfully",
+    "meaning": "Windows Installer finished installing the product named in the message.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["MsiInstaller"],
+    "eventId": 11708,
+    "severity": "Medium",
+    "title": "Installation failed",
+    "meaning": "Windows Installer could not install the product named in the message.",
+    "action": "Run the installer again; for details, run it with logging (msiexec /i package.msi /l*v install.log)."
+  },
+  {
+    "providers": ["MsiInstaller"],
+    "eventId": 11724,
+    "severity": "Info",
+    "title": "Removal completed successfully",
+    "meaning": "Windows Installer finished uninstalling the product named in the message.",
+    "action": "No action needed."
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-SPP"],
+    "eventId": 8198,
+    "severity": "Low",
+    "title": "License activation failed",
+    "meaning": "Activation of Windows or Office could not complete; the message gives the error code. Often caused by no internet connection at that moment.",
+    "action": "Check the activation state in Settings > System > Activation. Investigate only if the product is not activated."
+  },
+  {
+    "providers": ["Microsoft-Windows-Kernel-PnP"],
+    "eventId": 219,
+    "severity": "Low",
+    "title": "A driver failed to load for a device",
+    "meaning": "The driver named in the message did not load for a device, frequently \\Driver\\WudfRd at boot for devices that start later.",
+    "action": "If all devices work, it can be ignored. Otherwise update or reinstall the driver of the device named in the message (Device Manager)."
+  },
+  {
+    "providers": ["Microsoft-Windows-GroupPolicy"],
+    "eventId": 1129,
+    "severity": "Medium",
+    "title": "Group Policy processing failed: no connection to a domain controller",
+    "meaning": "The computer could not reach a domain controller when applying Group Policy.",
+    "action": "Normal off the corporate network. On the network, check DNS settings, the network connection and the domain controller."
+  },
+  {
+    "providers": ["Microsoft-Windows-Kernel-Processor-Power"],
+    "eventId": 37,
+    "severity": "Low",
+    "title": "Processor speed is being limited by system firmware",
+    "meaning": "The firmware limited the processor frequency, usually because of power or temperature limits (on laptops, often on battery).",
+    "action": "Occasional entries are normal. If performance suffers, check cooling, the power adapter and the power plan."
+  },
+  {
+    "providers": ["SideBySide"],
+    "eventId": 33,
+    "severity": "Medium",
+    "title": "Activation context generation failed",
+    "meaning": "A program could not start because a side-by-side assembly it needs (often a Visual C++ runtime) is missing or wrong.",
+    "action": "Reinstall the program, or install the Microsoft Visual C++ Redistributable version named in the message."
+  },
+  {
+    "providers": ["Tcpip"],
+    "eventId": 4199,
+    "severity": "Medium",
+    "title": "IP address conflict",
+    "meaning": "Another device on the network uses the same IP address; the message gives the other device's hardware (MAC) address.",
+    "action": "Find the other device by its MAC address. Use DHCP, or give each device a unique static address outside the DHCP range."
+  },
+  {
+    "providers": ["Microsoft-Windows-Eventlog"],
+    "eventId": 104,
+    "severity": "Medium",
+    "title": "An event log was cleared",
+    "meaning": "The log named in the message was cleared, with the account that did it.",
+    "action": "Make sure the clearing was expected. Unexpected clearing can hide the traces of an intrusion."
+  },
+  {
+    "providers": ["Microsoft-Windows-Eventlog"],
+    "eventId": 1102,
+    "severity": "High",
+    "title": "The Security audit log was cleared",
+    "meaning": "Someone cleared the Security log; the event shows the account that did it.",
+    "action": "Confirm who cleared the log and why. Unexpected clearing is a strong sign of an attempt to hide activity.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-1102"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4624,
+    "severity": "Info",
+    "title": "An account successfully logged on",
+    "meaning": "A logon succeeded. LogonType says how: 2 interactive, 3 network (shares), 4 batch, 5 service, 7 unlock, 10 remote desktop, 11 cached credentials.",
+    "action": "Normally no action. Check remote logons (type 10) and logons from unexpected IP addresses or at unusual times.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4625,
+    "severity": "Medium",
+    "title": "An account failed to log on",
+    "meaning": "A logon attempt failed. Status/SubStatus give the reason: 0xC000006A wrong password, 0xC0000064 no such user, 0xC0000234 account locked out, 0xC0000072 account disabled.",
+    "action": "A few failures are typos. Many failures for different accounts or from one IP address (IpAddress field) point to password guessing: block the source and use strong passwords or account lockout.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4634,
+    "severity": "Info",
+    "title": "An account was logged off",
+    "meaning": "A logon session ended.",
+    "action": "No action needed.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4634"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4647,
+    "severity": "Info",
+    "title": "User initiated logoff",
+    "meaning": "A user signed out.",
+    "action": "No action needed.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4647"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4648,
+    "severity": "Low",
+    "title": "A logon was attempted using explicit credentials",
+    "meaning": "A process logged on with credentials different from the current user's (for example, Run as, mapped drives with another account, scheduled tasks).",
+    "action": "Usually legitimate. Check it when unexpected processes use administrator credentials.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4648"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4672,
+    "severity": "Low",
+    "title": "Special privileges assigned to a new logon",
+    "meaning": "An administrator-equivalent logon: the account received sensitive privileges. Very frequent for SYSTEM and services.",
+    "action": "Ignore system accounts. Check user accounts that receive these privileges unexpectedly.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4672"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4688,
+    "severity": "Info",
+    "title": "A new process was created",
+    "meaning": "A program was started; the event shows the program, its parent and the account (and the command line, if enabled by policy).",
+    "action": "Useful for investigations: look for unexpected programs, especially from temporary or download folders.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4688"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4697,
+    "severity": "Medium",
+    "title": "A service was installed in the system",
+    "meaning": "A new service was installed; the event shows its name, file and account.",
+    "action": "Check that it belongs to software you installed. Unknown services are a common persistence technique.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4697"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4719,
+    "severity": "High",
+    "title": "The system audit policy was changed",
+    "meaning": "Audit settings were changed; disabling auditing can hide later activity.",
+    "action": "Confirm the change was intended (for example, by Group Policy).",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4719"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4720,
+    "severity": "Medium",
+    "title": "A user account was created",
+    "meaning": "A new account was created; the event shows who created it.",
+    "action": "Confirm that the account is expected.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4720"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4722,
+    "severity": "Low",
+    "title": "A user account was enabled",
+    "meaning": "A disabled account was enabled.",
+    "action": "Confirm that it was intended, especially for built-in accounts such as Administrator or Guest.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4722"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4723,
+    "severity": "Low",
+    "title": "An attempt was made to change an account's password",
+    "meaning": "A user tried to change their own password.",
+    "action": "No action needed unless the change was unexpected.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4723"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4724,
+    "severity": "Medium",
+    "title": "An attempt was made to reset an account's password",
+    "meaning": "Someone reset another account's password.",
+    "action": "Confirm who reset it and that it was requested.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4724"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4725,
+    "severity": "Low",
+    "title": "A user account was disabled",
+    "meaning": "An account was disabled.",
+    "action": "Confirm that it was intended.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4725"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4726,
+    "severity": "Medium",
+    "title": "A user account was deleted",
+    "meaning": "An account was deleted; the event shows who deleted it.",
+    "action": "Confirm that it was intended.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4726"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4728,
+    "severity": "Medium",
+    "title": "A member was added to a security-enabled global group",
+    "meaning": "An account was added to a domain global group.",
+    "action": "Check additions to privileged groups such as Domain Admins.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4728"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4732,
+    "severity": "High",
+    "title": "A member was added to a security-enabled local group",
+    "meaning": "An account was added to a local group, for example Administrators or Remote Desktop Users.",
+    "action": "Confirm every addition to Administrators and Remote Desktop Users: it grants control of the computer or remote access.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4732"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4738,
+    "severity": "Low",
+    "title": "A user account was changed",
+    "meaning": "Properties of an account were changed (for example, password settings or the account control flags).",
+    "action": "Check changes such as \"Password not required\" or \"Don't expire password\".",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4738"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4740,
+    "severity": "Medium",
+    "title": "A user account was locked out",
+    "meaning": "Too many failed logons locked the account; the event shows the computer the attempts came from.",
+    "action": "Check that computer for saved old passwords (mapped drives, services, phones) or password guessing.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4740"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4756,
+    "severity": "Medium",
+    "title": "A member was added to a security-enabled universal group",
+    "meaning": "An account was added to a domain universal group.",
+    "action": "Check additions to privileged groups such as Enterprise Admins.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4756"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4767,
+    "severity": "Low",
+    "title": "A user account was unlocked",
+    "meaning": "A locked-out account was unlocked.",
+    "action": "No action needed unless unexpected.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4767"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4771,
+    "severity": "Low",
+    "title": "Kerberos pre-authentication failed",
+    "meaning": "Logged on domain controllers: a Kerberos logon failed, usually a wrong password (failure code 0x18).",
+    "action": "Many failures for one account or from one address point to password guessing or a stale saved password.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4771"
+  },
+  {
+    "providers": ["Microsoft-Windows-Security-Auditing"],
+    "eventId": 4776,
+    "severity": "Low",
+    "title": "The computer attempted to validate the credentials for an account (NTLM)",
+    "meaning": "An NTLM authentication attempt; the error code is 0x0 on success.",
+    "action": "Many failures (non-zero codes) point to password guessing or stale saved passwords.",
+    "link": "https://learn.microsoft.com/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4776"
+  },
+  {
+    "providers": ["Microsoft-Windows-Windows Defender"],
+    "eventId": 1116,
+    "severity": "High",
+    "title": "Microsoft Defender detected malware or potentially unwanted software",
+    "meaning": "A threat was found; the event names it and the affected file.",
+    "action": "Look for the follow-up event 1117 (action taken). Open Windows Security > Protection history to review and remove the threat."
+  },
+  {
+    "providers": ["Microsoft-Windows-Windows Defender"],
+    "eventId": 1117,
+    "severity": "Medium",
+    "title": "Microsoft Defender took action against a threat",
+    "meaning": "The detected threat was quarantined, removed or blocked.",
+    "action": "Review Protection history. If the file was legitimate, restore it from quarantine; otherwise find out how it arrived."
+  },
+  {
+    "providers": ["Microsoft-Windows-Windows Defender"],
+    "eventId": 1118,
+    "severity": "High",
+    "title": "Microsoft Defender failed to act on a threat (non-critical failure)",
+    "meaning": "Defender tried to remove or quarantine a threat and the action failed.",
+    "action": "Run a full or offline scan (Microsoft Defender Offline) and review Protection history."
+  },
+  {
+    "providers": ["Microsoft-Windows-Windows Defender"],
+    "eventId": 1119,
+    "severity": "Critical",
+    "title": "Microsoft Defender failed to act on a threat (critical failure)",
+    "meaning": "Defender could not remove or quarantine a threat because of a critical error.",
+    "action": "Run Microsoft Defender Offline, isolate the computer from the network if the threat is serious, and review Protection history."
+  },
+  {
+    "providers": ["Microsoft-Windows-Windows Defender"],
+    "eventId": 5001,
+    "severity": "High",
+    "title": "Microsoft Defender real-time protection was disabled",
+    "meaning": "Real-time protection was turned off, by a user, a policy, another antivirus or malware.",
+    "action": "If no other antivirus is installed and you did not turn it off, turn it back on and scan the computer."
+  },
+  {
+    "providers": ["Microsoft-Windows-Windows Defender"],
+    "eventId": 5007,
+    "severity": "Low",
+    "title": "Microsoft Defender configuration changed",
+    "meaning": "A Defender setting changed; the event shows the old and new values. Updates change settings routinely.",
+    "action": "Check changes that add exclusions or turn protection off: malware uses them to hide."
+  }
+]

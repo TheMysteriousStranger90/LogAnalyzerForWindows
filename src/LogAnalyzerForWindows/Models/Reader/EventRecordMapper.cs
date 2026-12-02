@@ -73,6 +73,26 @@ internal static class EventRecordMapper
         return fields;
     }
 
+    /// <summary>
+    /// The XML indented for reading (the event log returns it on one line); unchanged when it does not parse.
+    /// </summary>
+    public static string? FormatXml(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml))
+        {
+            return xml;
+        }
+
+        try
+        {
+            return XElement.Parse(xml).ToString();
+        }
+        catch (XmlException)
+        {
+            return xml;
+        }
+    }
+
     /// <summary>The fields as a JSON object, or null when there are none.</summary>
     public static string? ToJson(IReadOnlyDictionary<string, string> fields) =>
         fields.Count == 0 ? null : JsonSerializer.Serialize(fields, JsonOptions);

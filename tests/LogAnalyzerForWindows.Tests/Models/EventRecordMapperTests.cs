@@ -87,6 +87,26 @@ public sealed class EventRecordMapperTests
     }
 
     [Fact]
+    public void FormatXml_OneLineXml_IndentsIt()
+    {
+        // Arrange
+        var xml = $"""<Event xmlns="{Ns}"><System><EventID>7</EventID></System></Event>""";
+
+        // Act
+        var formatted = EventRecordMapper.FormatXml(xml);
+
+        // Assert
+        Assert.Contains($"{Environment.NewLine}  <System>", formatted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FormatXml_MalformedXml_ReturnsItUnchanged()
+    {
+        // Act and Assert
+        Assert.Equal("<Event><System>", EventRecordMapper.FormatXml("<Event><System>"));
+    }
+
+    [Fact]
     public void ToJson_NoFields_ReturnsNull()
     {
         // Act and Assert

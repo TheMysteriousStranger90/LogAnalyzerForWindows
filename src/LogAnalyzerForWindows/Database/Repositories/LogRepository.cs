@@ -200,7 +200,7 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
 
                 return new EventGroup(
                     g.Fingerprint, sample.Level, sample.Source, sample.EventId, sample.LogName, sample.Message,
-                    g.Count, g.FirstSeen, g.LastSeen, mark, isNew);
+                    g.Count, g.FirstSeen, g.LastSeen, mark, isNew, g.LatestId);
             }).ToList();
 
             return (groups, totalGroups);
@@ -287,6 +287,34 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                 .ConfigureAwait(false);
 
             return new HashSet<string>(fingerprints, StringComparer.Ordinal);
+        }
+    }
+
+    public async Task<LogEntry?> GetEntryAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            return await context.LogEntries
+                .AsNoTracking()
+                .Where(e => e.Id == id)
+                .Select(e => new LogEntry
+                {
+                    Id = e.Id,
+                    RecordId = e.RecordId,
+                    LogName = e.LogName,
+                    Timestamp = e.Timestamp,
+                    Level = e.Level,
+                    Message = e.Message,
+                    EventId = e.EventId,
+                    Source = e.Source,
+                    Computer = e.Computer,
+                    Fingerprint = e.Fingerprint,
+                    EventDataJson = e.EventDataJson,
+                    Xml = e.Details != null ? e.Details.Xml : null
+                })
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

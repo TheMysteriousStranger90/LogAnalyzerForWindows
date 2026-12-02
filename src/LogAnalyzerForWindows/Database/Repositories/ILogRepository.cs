@@ -37,6 +37,11 @@ internal interface ILogRepository
     /// <summary>Every kind of event recorded so far from this computer's logs.</summary>
     Task<HashSet<string>> GetRecordedFingerprintsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// One stored entry with its XML (null for entries stored by older versions); null when it no longer exists.
+    /// </summary>
+    Task<LogEntry?> GetEntryAsync(int id, CancellationToken cancellationToken = default);
+
     Task<List<string>> GetSessionIdsAsync();
 
     /// <summary>

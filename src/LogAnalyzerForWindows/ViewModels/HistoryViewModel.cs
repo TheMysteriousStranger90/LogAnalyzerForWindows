@@ -34,6 +34,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         StatusViewModel status,
         PaginationViewModel pagination,
         EventGroupsViewModel groups,
+        EventDetailsViewModel details,
         ILogger<HistoryViewModel> logger)
     {
         _logger = logger;
@@ -45,8 +46,11 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         _status = status;
         Pagination = pagination;
         Groups = groups;
+        Details = details;
 
         Pagination.FiltersChanged += OnFiltersChanged;
+        Pagination.PropertyChanged += OnSelectionChanged;
+        Groups.PropertyChanged += OnSelectionChanged;
         Groups.ShowEventsRequested += OnShowEventsRequested;
         _messenger.RegisterAll(this);
     }
@@ -54,6 +58,9 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     public PaginationViewModel Pagination { get; }
 
     public EventGroupsViewModel Groups { get; }
+
+    /// <summary>The selected entry, or the latest entry of the selected group.</summary>
+    public EventDetailsViewModel Details { get; }
 
     /// <summary>
     /// Shows one row per kind of event instead of every entry.
@@ -67,7 +74,20 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         {
             _ = Groups.LoadAsync(Pagination.CurrentFilter);
         }
+
+        ShowSelectedDetails();
     }
+
+    private void OnSelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PaginationViewModel.SelectedLog) or nameof(EventGroupsViewModel.SelectedGroup))
+        {
+            ShowSelectedDetails();
+        }
+    }
+
+    private void ShowSelectedDetails() =>
+        _ = Details.ShowAsync(IsGroupedView ? Groups.SelectedGroup?.LatestEntryId : Pagination.SelectedLog?.Id);
 
     private void OnFiltersChanged(object? sender, EventArgs e)
     {
@@ -303,6 +323,8 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     public void Dispose()
     {
         Pagination.FiltersChanged -= OnFiltersChanged;
+        Pagination.PropertyChanged -= OnSelectionChanged;
+        Groups.PropertyChanged -= OnSelectionChanged;
         Groups.ShowEventsRequested -= OnShowEventsRequested;
         _messenger.UnregisterAll(this);
     }

@@ -69,6 +69,10 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
     [ObservableProperty]
     public partial bool IsLoading { get; private set; }
 
+    /// <summary>The entry selected in the list (shown in the details panel).</summary>
+    [ObservableProperty]
+    public partial LogEntry? SelectedLog { get; set; }
+
     public bool IsFingerprintFilterActive => !string.IsNullOrEmpty(FingerprintFilter);
 
     public bool HasActiveFilters =>

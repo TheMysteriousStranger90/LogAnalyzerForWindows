@@ -38,6 +38,8 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
             status,
             new PaginationViewModel(_repository, NullLogger<PaginationViewModel>.Instance),
             new EventGroupsViewModel(_repository, _messenger, status, NullLogger<EventGroupsViewModel>.Instance),
+            new EventDetailsViewModel(_repository, new EventKnowledgeBase(), new FakeClipboardService(), status,
+                NullLogger<EventDetailsViewModel>.Instance),
             NullLogger<HistoryViewModel>.Instance);
 
         viewModel.SelectedSession = SessionFilterOption.ForSession(selectedSession);
@@ -126,6 +128,32 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
         Assert.False(viewModel.IsGroupedView);
         Assert.True(viewModel.Pagination.IsFingerprintFilterActive);
         Assert.Equal(5, viewModel.Pagination.TotalRecords);
+    }
+
+    [Fact]
+    public async Task SelectedLog_EntryInTheList_ShowsItsDetails()
+    {
+        // Arrange
+        using var viewModel = CreateViewModel("Session_A");
+        await viewModel.Pagination.LoadLogsAsync();
+        var entry = viewModel.Pagination.CurrentPageLogs[0];
+
+        // Act
+        viewModel.Pagination.SelectedLog = entry;
+        await WaitUntilAsync(() => viewModel.Details.Entry is not null);
+
+        // Assert
+        Assert.True(viewModel.Details.IsVisible);
+        Assert.Equal(entry.Id, viewModel.Details.Entry?.Id);
+    }
+
+    // The selection starts the load without awaiting it (a property setter).
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 100 && !condition(); i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
     }
 
     public ValueTask DisposeAsync()

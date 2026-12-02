@@ -103,6 +103,8 @@
     <ItemGroup>
         <AvaloniaResource Include="Styles\**" />
         <AvaloniaResource Include="Assets\**" />
+        <!-- Reference entries for common events, read by EventKnowledgeBase -->
+        <EmbeddedResource Include="Resources\EventKnowledge.json" LogicalName="EventKnowledge.json" />
     </ItemGroup>
 
     <ItemGroup>

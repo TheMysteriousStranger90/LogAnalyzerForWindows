@@ -142,6 +142,8 @@ internal sealed partial class App : Application
         services.AddSingleton<ILogExportService, LogExportService>();
 
         services.AddTransient<IDialogService, DialogService>();
+        services.AddTransient<IClipboardService, ClipboardService>();
+        services.AddSingleton<IEventKnowledgeBase, EventKnowledgeBase>();
         services.AddTransient<IEmailService, EmailService>();
         services.AddTransient<IFileSystemService, FileSystemService>();
 
@@ -158,6 +160,7 @@ internal sealed partial class App : Application
         services.AddSingleton<DashboardViewModel>();
         services.AddTransient<PaginationViewModel>();
         services.AddTransient<EventGroupsViewModel>();
+        services.AddTransient<EventDetailsViewModel>();
 
         // A fresh settings view model each time the dialog opens.
         services.AddTransient<SettingsViewModel>();
