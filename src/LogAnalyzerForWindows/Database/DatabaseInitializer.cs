@@ -87,8 +87,8 @@ internal sealed partial class DatabaseInitializer(
         // Entries stored by older versions were all read on this computer.
         await context.Database.ExecuteSqlRawAsync(
             """
-            INSERT INTO "SeenEventTypes" ("Fingerprint", "FirstSeen", "LastSeen")
-            SELECT "Fingerprint", MIN("Timestamp"), MAX("Timestamp")
+            INSERT INTO "SeenEventTypes" ("Fingerprint", "FirstSeen", "LastSeen", "FirstRecordedAt")
+            SELECT "Fingerprint", MIN("Timestamp"), MAX("Timestamp"), MIN("CreatedAt")
             FROM "LogEntries"
             WHERE "Fingerprint" IS NOT NULL AND "Timestamp" IS NOT NULL
             GROUP BY "Fingerprint"

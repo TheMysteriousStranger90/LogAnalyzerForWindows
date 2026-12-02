@@ -28,14 +28,16 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
 
     private HistoryViewModel CreateViewModel(string selectedSession)
     {
+        var status = new StatusViewModel();
         var viewModel = new HistoryViewModel(
             _repository,
             TestServices.CreateStatistics(_repository),
             new LogExportService(new FakeTimeProvider(), _exportRoot.Path),
             _dialogs,
             _messenger,
-            new StatusViewModel(),
+            status,
             new PaginationViewModel(_repository, NullLogger<PaginationViewModel>.Instance),
+            new EventGroupsViewModel(_repository, _messenger, status, NullLogger<EventGroupsViewModel>.Instance),
             NullLogger<HistoryViewModel>.Instance);
 
         viewModel.SelectedSession = SessionFilterOption.ForSession(selectedSession);
@@ -105,6 +107,25 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
         // Assert
         Assert.True(viewModel.HasDatabaseRecords);
         Assert.True(viewModel.ClearHistoryCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ShowEvents_SelectedGroup_SwitchesToTheEntriesOfThatKind()
+    {
+        // Arrange: both sessions hold one kind of event ("Message n" differs only in the number).
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.IsGroupedView = true;
+        await viewModel.Groups.LoadAsync(LogFilter.None);
+        viewModel.Groups.SelectedGroup = Assert.Single(viewModel.Groups.Groups);
+
+        // Act
+        viewModel.Groups.ShowEventsCommand.Execute(null);
+        await viewModel.Pagination.LoadLogsAsync();
+
+        // Assert
+        Assert.False(viewModel.IsGroupedView);
+        Assert.True(viewModel.Pagination.IsFingerprintFilterActive);
+        Assert.Equal(5, viewModel.Pagination.TotalRecords);
     }
 
     public ValueTask DisposeAsync()

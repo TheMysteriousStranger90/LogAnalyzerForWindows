@@ -53,13 +53,47 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
     [NotifyPropertyChangedFor(nameof(HasActiveFilters))]
     public partial string? SourceFilter { get; set; }
 
+    /// <summary>
+    /// Shows only one kind of event (set from the grouped view's "Show events").
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveFilters), nameof(IsFingerprintFilterActive))]
+    public partial string? FingerprintFilter { get; set; }
+
+    /// <summary>
+    /// Includes kinds of events the user muted (hidden by default).
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowMuted { get; set; }
+
     [ObservableProperty]
     public partial bool IsLoading { get; private set; }
+
+    public bool IsFingerprintFilterActive => !string.IsNullOrEmpty(FingerprintFilter);
 
     public bool HasActiveFilters =>
         !string.IsNullOrWhiteSpace(SearchText) ||
         EventIdFilter.HasValue ||
-        !string.IsNullOrWhiteSpace(SourceFilter);
+        !string.IsNullOrWhiteSpace(SourceFilter) ||
+        IsFingerprintFilterActive;
+
+    /// <summary>
+    /// The session and filters currently applied.
+    /// </summary>
+    public LogFilter CurrentFilter => new()
+    {
+        SessionId = _sessionId,
+        SearchText = SearchText,
+        EventId = EventIdFilter,
+        Source = SourceFilter,
+        Fingerprint = FingerprintFilter,
+        IncludeMuted = ShowMuted
+    };
+
+    /// <summary>
+    /// Raised when the session or a filter changed and the entries are reloaded from the first page.
+    /// </summary>
+    public event EventHandler? FiltersChanged;
 
     public string PageInfo => $"Page {CurrentPage} of {TotalPages} (Total: {TotalRecords} records)";
 
@@ -76,6 +110,10 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
     partial void OnEventIdFilterChanged(int? value) => ReloadFromFirstPage();
 
     partial void OnSourceFilterChanged(string? value) => ReloadFromFirstPage();
+
+    partial void OnFingerprintFilterChanged(string? value) => ReloadFromFirstPage();
+
+    partial void OnShowMutedChanged(bool value) => ReloadFromFirstPage();
 
     [RelayCommand(CanExecute = nameof(CanGoBack))]
     private void FirstPage() => CurrentPage = 1;
@@ -109,6 +147,7 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
             SearchText = null;
             EventIdFilter = null;
             SourceFilter = null;
+            FingerprintFilter = null;
         }
         finally
         {
@@ -149,6 +188,7 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
         }
 
         _ = LoadLogsAsync();
+        FiltersChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task LoadLogsAsync()
@@ -158,16 +198,7 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
 
         try
         {
-            var (logs, totalCount) = await repository.GetLogsAsync(
-                CurrentPage,
-                PageSize,
-                levelFilter: null,
-                startDate: null,
-                endDate: null,
-                _sessionId,
-                SearchText,
-                EventIdFilter,
-                SourceFilter);
+            var (logs, totalCount) = await repository.GetLogsAsync(CurrentPage, PageSize, CurrentFilter);
 
             if (version != _loadVersion)
             {

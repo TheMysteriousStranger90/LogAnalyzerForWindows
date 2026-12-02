@@ -145,6 +145,9 @@ namespace LogAnalyzerForWindows.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime>("FirstRecordedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("FirstSeen")
                         .HasColumnType("TEXT");
 

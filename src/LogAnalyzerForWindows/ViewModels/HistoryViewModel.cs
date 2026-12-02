@@ -14,7 +14,8 @@ namespace LogAnalyzerForWindows.ViewModels;
 /// The database view: stored sessions, paged entries, exporting and deleting sessions, clearing the history.
 /// </summary>
 /// <remarks>Used from the UI thread; messages are sent on the UI thread.</remarks>
-internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, IRecipient<LogsSavedMessage>
+internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, IRecipient<LogsSavedMessage>,
+    IRecipient<EventTypeMarkChangedMessage>
 {
     private readonly ILogRepository _logRepository;
     private readonly ILogStatisticsService _statisticsService;
@@ -32,6 +33,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         IMessenger messenger,
         StatusViewModel status,
         PaginationViewModel pagination,
+        EventGroupsViewModel groups,
         ILogger<HistoryViewModel> logger)
     {
         _logger = logger;
@@ -42,11 +44,47 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         _messenger = messenger;
         _status = status;
         Pagination = pagination;
+        Groups = groups;
 
+        Pagination.FiltersChanged += OnFiltersChanged;
+        Groups.ShowEventsRequested += OnShowEventsRequested;
         _messenger.RegisterAll(this);
     }
 
     public PaginationViewModel Pagination { get; }
+
+    public EventGroupsViewModel Groups { get; }
+
+    /// <summary>
+    /// Shows one row per kind of event instead of every entry.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsGroupedView { get; set; }
+
+    partial void OnIsGroupedViewChanged(bool value)
+    {
+        if (value)
+        {
+            _ = Groups.LoadAsync(Pagination.CurrentFilter);
+        }
+    }
+
+    private void OnFiltersChanged(object? sender, EventArgs e)
+    {
+        if (IsGroupedView)
+        {
+            _ = Groups.LoadAsync(Pagination.CurrentFilter);
+        }
+    }
+
+    private void OnShowEventsRequested(object? sender, string fingerprint)
+    {
+        Pagination.FingerprintFilter = fingerprint;
+        IsGroupedView = false;
+    }
+
+    // A muted kind of event disappears from (or returns to) the list of entries.
+    public void Receive(EventTypeMarkChangedMessage message) => _ = Pagination.LoadLogsAsync();
 
     public RangeObservableCollection<SessionFilterOption> AvailableSessions { get; } = [SessionFilterOption.AllSessions];
 
@@ -262,7 +300,12 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         }
     }
 
-    public void Dispose() => _messenger.UnregisterAll(this);
+    public void Dispose()
+    {
+        Pagination.FiltersChanged -= OnFiltersChanged;
+        Groups.ShowEventsRequested -= OnShowEventsRequested;
+        _messenger.UnregisterAll(this);
+    }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "History: {Operation} failed")]
     private static partial void LogOperationFailed(ILogger logger, string operation, Exception exception);

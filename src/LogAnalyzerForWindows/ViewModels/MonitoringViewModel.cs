@@ -21,12 +21,14 @@ namespace LogAnalyzerForWindows.ViewModels;
 /// and reach the UI state only through <see cref="IUiDispatcher"/>.
 /// </remarks>
 [SupportedOSPlatform("windows")]
-internal sealed partial class MonitoringViewModel : ObservableObject, IDisposable
+internal sealed partial class MonitoringViewModel : ObservableObject, IDisposable,
+    IRecipient<EventTypeMarkChangedMessage>
 {
     private const string SecurityLogName = "Security";
     private const string DefaultLogName = "System";
     private const int MaxOutputLines = 5000;
     private const int OutputBatchSize = 200;
+    private const string NewEventTypePrefix = "[NEW] ";
 
     private readonly ILogMonitor _monitor;
     private readonly ILogRepository _logRepository;
@@ -46,6 +48,17 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
     // Database writes of the monitor run one after another, in the order the batches arrived.
     private readonly Lock _saveChainLock = new();
     private Task _saveChain = Task.CompletedTask;
+
+    // Processing of received batches (classification and output); awaited together with the saves.
+    private readonly Lock _processingLock = new();
+    private Task _processing = Task.CompletedTask;
+
+    // Which entries are muted or new. Replaced (never mutated) when the session starts or a mark changes.
+    private Task<EventTypeClassifier> _classifier = Task.FromResult(EventTypeClassifier.Empty);
+
+    // Session counters for the status line (UI thread).
+    private readonly HashSet<string> _newEventTypes = new(StringComparer.Ordinal);
+    private int _mutedCount;
 
     private EventHandler<LogsChangedEventArgs>? _onLogsChangedHandler;
     private CancellationTokenSource? _processingCts;
@@ -80,6 +93,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         _monitor.MonitoringStarted += OnMonitoringStateChanged;
         _monitor.MonitoringStopped += OnMonitoringStateChanged;
         _monitor.MonitoringFailed += OnMonitoringFailed;
+        _messenger.RegisterAll(this);
 
         SelectedPeriod = Periods[0];
     }
@@ -173,6 +187,16 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         _seenRecordIds.Clear();
         UniqueLogCount = 0;
         _lastMonitoringError = null;
+        _newEventTypes.Clear();
+        _mutedCount = 0;
+
+        // "New" means not recorded before this session: the snapshot must be taken before the first batch is saved.
+        var classifier = LoadClassifierAsync();
+        Volatile.Write(ref _classifier, classifier);
+        lock (_saveChainLock)
+        {
+            _saveChain = WhenBothAsync(_saveChain, classifier);
+        }
 
         _processingCts?.Cancel();
         _processingCts?.Dispose();
@@ -191,7 +215,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
             _loggerFactory.CreateLogger<WindowsEventLogSource>());
 
         _onLogsChangedHandler = (_, args) =>
-            _ = ProcessNewLogsAsync(args.Logs, logSource, logLevel, sessionId, processingToken);
+            TrackProcessing(ProcessNewLogsAsync(args.Logs, logSource, logLevel, sessionId, processingToken));
 
         _monitor.LogsChanged += _onLogsChangedHandler;
         _monitor.Monitor(reader);
@@ -249,7 +273,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         try
         {
             // Every monitored entry is in the database: export the session from there instead of keeping it in memory.
-            await WaitForPendingSavesAsync();
+            await WaitForPendingWorkAsync();
             var sessionLogs = await _logRepository.GetSessionLogsAsync(sessionId);
 
             var filePath = await _exportService.ExportLogsAsync(sessionLogs, format);
@@ -290,11 +314,15 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
 
             EnqueueSaveToDatabase(newLogs, sessionId);
 
+            var classifier = await Volatile.Read(ref _classifier);
+
             foreach (var batch in newLogs.Chunk(OutputBatchSize))
             {
                 if (cancellationToken.IsCancellationRequested) return;
 
-                await _dispatcher.InvokeAsync(() => AppendToOutput(batch, logSource, logLevel, sessionId), cancellationToken);
+                await _dispatcher.InvokeAsync(
+                    () => AppendToOutput(batch, classifier, logSource, logLevel, sessionId),
+                    cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -304,9 +332,35 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         }
     }
 
-    private void AppendToOutput(LogEntry[] batch, string logSource, string logLevel, string sessionId)
+    private void AppendToOutput(
+        LogEntry[] batch,
+        EventTypeClassifier classifier,
+        string logSource,
+        string logLevel,
+        string sessionId)
     {
-        OutputLines.AddRange(batch.Select(log => log.ToString()));
+        var lines = new List<string>(batch.Length);
+        foreach (var log in batch)
+        {
+            // Muted entries are stored, only not shown.
+            if (classifier.IsMuted(log.Fingerprint))
+            {
+                _mutedCount++;
+                continue;
+            }
+
+            if (classifier.IsNew(log.Fingerprint))
+            {
+                _newEventTypes.Add(log.Fingerprint!);
+                lines.Add(NewEventTypePrefix + log);
+            }
+            else
+            {
+                lines.Add(log.ToString());
+            }
+        }
+
+        OutputLines.AddRange(lines);
 
         var overflow = OutputLines.Count - MaxOutputLines;
         if (overflow > 0)
@@ -316,9 +370,12 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
 
         UniqueLogCount += batch.Length;
 
-        var shownNote = UniqueLogCount > MaxOutputLines ? $", showing last {MaxOutputLines}" : string.Empty;
+        var shownNote = OutputLines.Count >= MaxOutputLines ? $", showing last {MaxOutputLines}" : string.Empty;
+        var newNote = _newEventTypes.Count > 0 ? $", new kinds: {_newEventTypes.Count}" : string.Empty;
+        var mutedNote = _mutedCount > 0 ? $", muted: {_mutedCount}" : string.Empty;
         _status.Message =
-            $"Monitoring {logSource}... Unique '{logLevel}' logs found: {UniqueLogCount}{shownNote} (Session: {sessionId})";
+            $"Monitoring {logSource}... Unique '{logLevel}' logs found: {UniqueLogCount}{shownNote}{newNote}{mutedNote} " +
+            $"(Session: {sessionId})";
     }
 
     private void EnqueueSaveToDatabase(List<LogEntry> logs, string sessionId)
@@ -335,16 +392,74 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         await SaveLogsToDatabaseAsync(logs, sessionId);
     }
 
-    /// <summary>
-    /// Completes when every batch received so far has been written to the database.
-    /// </summary>
-    private Task WaitForPendingSavesAsync()
+    private static async Task WhenBothAsync(Task first, Task second)
     {
-        lock (_saveChainLock)
+        await first;
+        await second;
+    }
+
+    private void TrackProcessing(Task processing)
+    {
+        // Cancelled processing (monitoring stopped) must not fail the waiters.
+        var settled = processing.ContinueWith(static _ => { }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        lock (_processingLock)
         {
-            return _saveChain;
+            _processing = WhenBothAsync(_processing, settled);
         }
     }
+
+    /// <summary>
+    /// Completes when every batch received so far has been shown and written to the database.
+    /// </summary>
+    internal async Task WaitForPendingWorkAsync()
+    {
+        Task processing;
+        lock (_processingLock)
+        {
+            processing = _processing;
+        }
+
+        // Processing enqueues the saves, so the save chain is read after it completed.
+        await processing;
+
+        Task saves;
+        lock (_saveChainLock)
+        {
+            saves = _saveChain;
+        }
+
+        await saves;
+    }
+
+    private async Task<EventTypeClassifier> LoadClassifierAsync()
+    {
+        try
+        {
+            var marks = await _logRepository.GetEventTypeMarksAsync();
+            var recorded = await _logRepository.GetRecordedFingerprintsAsync();
+            return new EventTypeClassifier(recorded, marks);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or DbException or IOException)
+        {
+            // Monitoring still works; entries are just not marked as new or muted.
+            LogClassifierLoadFailed(_logger, ex);
+            return EventTypeClassifier.Empty;
+        }
+    }
+
+    public void Receive(EventTypeMarkChangedMessage message)
+    {
+        var current = Volatile.Read(ref _classifier);
+        Volatile.Write(ref _classifier, WithMarkAsync(current, message.Fingerprint, message.Mark));
+    }
+
+    private static async Task<EventTypeClassifier> WithMarkAsync(
+        Task<EventTypeClassifier> classifier,
+        string fingerprint,
+        EventTypeMark? mark) =>
+        (await classifier).WithMark(fingerprint, mark);
 
     private async Task SaveLogsToDatabaseAsync(List<LogEntry> logs, string sessionId)
     {
@@ -399,6 +514,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         _monitor.MonitoringStarted -= OnMonitoringStateChanged;
         _monitor.MonitoringStopped -= OnMonitoringStateChanged;
         _monitor.MonitoringFailed -= OnMonitoringFailed;
+        _messenger.UnregisterAll(this);
 
         _processingCts?.Cancel();
         _processingCts?.Dispose();
@@ -407,6 +523,9 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Exporting the monitoring session failed")]
     private static partial void LogExportFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loading the marks of event kinds failed; entries are not classified")]
+    private static partial void LogClassifierLoadFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Processing monitored entries failed")]
     private static partial void LogProcessingFailed(ILogger logger, Exception exception);

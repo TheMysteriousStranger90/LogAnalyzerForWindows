@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using CommunityToolkit.Mvvm.Messaging;
+using LogAnalyzerForWindows.Models;
 using LogAnalyzerForWindows.Services;
 using LogAnalyzerForWindows.Tests.Infrastructure;
 using LogAnalyzerForWindows.ViewModels;
@@ -122,6 +123,38 @@ public sealed class MonitoringViewModelTests : IAsyncLifetime
         Assert.Equal(["AuditSuccess", "AuditFailure"], viewModel.LogLevels);
         Assert.Equal("AuditSuccess", viewModel.SelectedLogLevel);
     }
+
+    [Fact]
+    public async Task Start_MutedAndNewKindsOfEvents_HidesMutedAndMarksNew()
+    {
+        // Arrange: one kind recorded earlier, one muted, one never seen.
+        var known = Typed(TestLogs.Entry(1, message: "Disk failed 5", eventId: 7));
+        var muted = Typed(TestLogs.Entry(2, message: "Noise", eventId: 8));
+        var unseen = Typed(TestLogs.Entry(3, message: "Something new", eventId: 9));
+        var repository = _database.CreateRepository();
+        await repository.SaveLogsAsync([known, muted], "Session_Earlier", TestContext.Current.CancellationToken);
+        await repository.SetEventTypeMarkAsync(muted.Fingerprint!, EventTypeMark.Muted, TestContext.Current.CancellationToken);
+
+        using var viewModel = CreateViewModel();
+        viewModel.SelectedLogSource = "System";
+        viewModel.StartCommand.Execute(null);
+
+        // Act
+        _monitor.Raise([known with { RecordId = 11 }, muted with { RecordId = 12 }, unseen]);
+        await viewModel.WaitForPendingWorkAsync();
+
+        // Assert
+        Assert.Equal(3, viewModel.UniqueLogCount);
+        Assert.Equal(2, viewModel.OutputLines.Count);
+        Assert.DoesNotContain("[NEW]", viewModel.OutputLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("[NEW] ", viewModel.OutputLines[1], StringComparison.Ordinal);
+        Assert.Contains("new kinds: 1", _status.Message, StringComparison.Ordinal);
+        Assert.Contains("muted: 1", _status.Message, StringComparison.Ordinal);
+    }
+
+    // The reader sets the fingerprint; test entries get it here.
+    private static LogEntry Typed(LogEntry entry) =>
+        entry with { Fingerprint = EventFingerprint.Compute(entry.LogName, entry.Source, entry.EventId, entry.Message) };
 
     public ValueTask DisposeAsync()
     {

@@ -36,7 +36,7 @@ public sealed class EventStorageTests : IAsyncLifetime
         await repository.SaveLogsAsync([entry], "Session_A", Ct);
 
         // Assert
-        var (logs, _) = await repository.GetLogsAsync(1, 10);
+        var (logs, _) = await repository.GetLogsAsync(1, 10, cancellationToken: Ct);
         var stored = Assert.Single(logs);
         Assert.Equal("PC-01", stored.Computer);
         Assert.Equal(EventFingerprint.Compute("System", "TestSource", 1000, "Disk error"), stored.Fingerprint);

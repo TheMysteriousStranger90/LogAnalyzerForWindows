@@ -1,4 +1,5 @@
 ﻿using LogAnalyzerForWindows.Database.Repositories;
+using LogAnalyzerForWindows.Models;
 using LogAnalyzerForWindows.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -35,7 +36,7 @@ public sealed class LogRepositoryTests
         await repository.SaveLogsAsync([TestLogs.Entry(42)], "Session_A", Ct);
 
         // Act
-        var (logs, _) = await repository.GetLogsAsync(1, 10);
+        var (logs, _) = await repository.GetLogsAsync(1, 10, cancellationToken: Ct);
 
         // Assert
         var log = Assert.Single(logs);
@@ -63,7 +64,7 @@ public sealed class LogRepositoryTests
             "Session_A", Ct);
 
         // Act
-        var (logs, total) = await repository.GetLogsAsync(1, 10, searchText: search);
+        var (logs, total) = await repository.GetLogsAsync(1, 10, new LogFilter { SearchText = search }, Ct);
 
         // Assert
         Assert.Equal(1, total);
@@ -79,7 +80,7 @@ public sealed class LogRepositoryTests
         await repository.SaveLogsAsync(TestLogs.Entries(5), "Session_A", Ct);
 
         // Act
-        var (logs, total) = await repository.GetLogsAsync(pageNumber: 2, pageSize: 2);
+        var (logs, total) = await repository.GetLogsAsync(pageNumber: 2, pageSize: 2, cancellationToken: Ct);
 
         // Assert
         Assert.Equal(5, total);

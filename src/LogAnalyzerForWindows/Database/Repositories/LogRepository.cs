@@ -7,6 +7,9 @@ namespace LogAnalyzerForWindows.Database.Repositories;
 internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> contextFactory, TimeProvider timeProvider)
     : ILogRepository
 {
+    /// <summary>For all sessions, a kind of event first recorded within this period is new.</summary>
+    internal static readonly TimeSpan NewEventTypeWindow = TimeSpan.FromHours(24);
+
     public async Task<int> SaveLogsAsync(
         IEnumerable<LogEntry> logs,
         string sessionId,
@@ -61,6 +64,7 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
         CancellationToken cancellationToken)
     {
         var now = timeProvider.GetLocalNow().DateTime;
+        var recordedAt = entities[0].CreatedAt;
         var seenTypes = entities
             .GroupBy(e => e.Fingerprint!, StringComparer.Ordinal)
             .Select(g => (
@@ -73,8 +77,8 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
             // Parameterized; dates are bound in the same text format EF Core stores them in, so min/max compare correctly.
             await context.Database.ExecuteSqlAsync(
                 $"""
-                 INSERT INTO "SeenEventTypes" ("Fingerprint", "FirstSeen", "LastSeen")
-                 VALUES ({fingerprint}, {firstSeen}, {lastSeen})
+                 INSERT INTO "SeenEventTypes" ("Fingerprint", "FirstSeen", "LastSeen", "FirstRecordedAt")
+                 VALUES ({fingerprint}, {firstSeen}, {lastSeen}, {recordedAt})
                  ON CONFLICT ("Fingerprint") DO UPDATE SET
                      "FirstSeen" = min("FirstSeen", excluded."FirstSeen"),
                      "LastSeen" = max("LastSeen", excluded."LastSeen")
@@ -86,23 +90,15 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
     public async Task<(List<LogEntry> Logs, int TotalCount)> GetLogsAsync(
         int pageNumber,
         int pageSize,
-        string? levelFilter = null,
-        DateTime? startDate = null,
-        DateTime? endDate = null,
-        string? sessionId = null,
-        string? searchText = null,
-        int? eventIdFilter = null,
-        string? sourceFilter = null)
+        LogFilter? filter = null,
+        CancellationToken cancellationToken = default)
     {
-        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-        await using (context)
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
         {
-            var query = context.LogEntries.AsNoTracking();
+            var query = ApplyFilters(context, context.LogEntries.AsNoTracking(), filter ?? LogFilter.None);
 
-            query = ApplyFilters(query, levelFilter, startDate, endDate, sessionId, searchText, eventIdFilter,
-                sourceFilter);
-
-            var totalCount = await query.CountAsync().ConfigureAwait(false);
+            var totalCount = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
             var logs = await query
                 .OrderByDescending(e => e.Timestamp)
@@ -122,9 +118,175 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                     Fingerprint = e.Fingerprint,
                     EventDataJson = e.EventDataJson
                 })
-                .ToListAsync().ConfigureAwait(false);
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
 
             return (logs, totalCount);
+        }
+    }
+
+    public async Task<(List<EventGroup> Groups, int TotalGroups)> GetEventGroupsAsync(
+        LogFilter filter,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            var query = ApplyFilters(context, context.LogEntries.AsNoTracking().Where(e => e.Fingerprint != null), filter);
+
+            var totalGroups = await query
+                .Select(e => e.Fingerprint)
+                .Distinct()
+                .CountAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            var stats = await query
+                .GroupBy(e => e.Fingerprint!)
+                .Select(g => new
+                {
+                    Fingerprint = g.Key,
+                    Count = g.Count(),
+                    FirstSeen = g.Min(e => e.Timestamp),
+                    LastSeen = g.Max(e => e.Timestamp),
+                    LatestId = g.Max(e => e.Id)
+                })
+                .OrderByDescending(g => g.LastSeen)
+                .ThenByDescending(g => g.LatestId)
+                .Take(maxCount)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            if (stats.Count == 0)
+            {
+                return ([], totalGroups);
+            }
+
+            // The latest entry of each group supplies the level, source and message shown for the group.
+            var latestIds = stats.Select(g => g.LatestId).ToList();
+            var samples = await context.LogEntries
+                .AsNoTracking()
+                .Where(e => latestIds.Contains(e.Id))
+                .Select(e => new { e.Id, e.Level, e.Source, e.EventId, e.LogName, e.Message })
+                .ToDictionaryAsync(e => e.Id, cancellationToken)
+                .ConfigureAwait(false);
+
+            var fingerprints = stats.Select(g => g.Fingerprint).ToList();
+            var marks = await context.EventTypeStates
+                .AsNoTracking()
+                .Where(s => fingerprints.Contains(s.Fingerprint))
+                .ToDictionaryAsync(s => s.Fingerprint, s => s.Mark, StringComparer.Ordinal, cancellationToken)
+                .ConfigureAwait(false);
+
+            var firstRecorded = await context.SeenEventTypes
+                .AsNoTracking()
+                .Where(s => fingerprints.Contains(s.Fingerprint))
+                .ToDictionaryAsync(s => s.Fingerprint, s => s.FirstRecordedAt, StringComparer.Ordinal, cancellationToken)
+                .ConfigureAwait(false);
+
+            var newSince = await GetNewSinceAsync(context, filter.SessionId, cancellationToken).ConfigureAwait(false);
+
+            var groups = stats.Select(g =>
+            {
+                var sample = samples[g.LatestId];
+                EventTypeMark? mark = marks.TryGetValue(g.Fingerprint, out var m) ? m : null;
+
+                // A marked kind was already looked at, so it is not new. Imported entries have no first-recorded time:
+                // "new" is about this computer only.
+                var isNew = mark is null &&
+                            firstRecorded.TryGetValue(g.Fingerprint, out var recordedAt) &&
+                            recordedAt >= newSince;
+
+                return new EventGroup(
+                    g.Fingerprint, sample.Level, sample.Source, sample.EventId, sample.LogName, sample.Message,
+                    g.Count, g.FirstSeen, g.LastSeen, mark, isNew);
+            }).ToList();
+
+            return (groups, totalGroups);
+        }
+    }
+
+    /// <summary>
+    /// A kind of event is new when it was first recorded since this time (UTC): the start of the session,
+    /// or <see cref="NewEventTypeWindow"/> ago for all sessions.
+    /// </summary>
+    private async Task<DateTime> GetNewSinceAsync(
+        LogAnalyzerDbContext context,
+        string? sessionId,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            var sessionStart = await context.LogEntries
+                .Where(e => e.SessionId == sessionId)
+                .MinAsync(e => (DateTime?)e.CreatedAt, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (sessionStart is { } start)
+            {
+                return start;
+            }
+        }
+
+        return timeProvider.GetUtcNow().UtcDateTime - NewEventTypeWindow;
+    }
+
+    public async Task SetEventTypeMarkAsync(
+        string fingerprint,
+        EventTypeMark? mark,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint);
+
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            if (mark is not { } value)
+            {
+                await context.EventTypeStates
+                    .Where(s => s.Fingerprint == fingerprint)
+                    .ExecuteDeleteAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            var markText = value.ToString();
+            var changedAt = timeProvider.GetUtcNow().UtcDateTime;
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO "EventTypeStates" ("Fingerprint", "Mark", "ChangedAt")
+                 VALUES ({fingerprint}, {markText}, {changedAt})
+                 ON CONFLICT ("Fingerprint") DO UPDATE SET "Mark" = excluded."Mark", "ChangedAt" = excluded."ChangedAt"
+                 """,
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<Dictionary<string, EventTypeMark>> GetEventTypeMarksAsync(CancellationToken cancellationToken = default)
+    {
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            return await context.EventTypeStates
+                .AsNoTracking()
+                .ToDictionaryAsync(s => s.Fingerprint, s => s.Mark, StringComparer.Ordinal, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    public async Task<HashSet<string>> GetRecordedFingerprintsAsync(CancellationToken cancellationToken = default)
+    {
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            var fingerprints = await context.SeenEventTypes
+                .AsNoTracking()
+                .Select(s => s.Fingerprint)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return new HashSet<string>(fingerprints, StringComparer.Ordinal);
         }
     }
 
@@ -409,39 +571,43 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
     }
 
     private static IQueryable<LogEntryEntity> ApplyFilters(
+        LogAnalyzerDbContext context,
         IQueryable<LogEntryEntity> query,
-        string? levelFilter,
-        DateTime? startDate,
-        DateTime? endDate,
-        string? sessionId,
-        string? searchText,
-        int? eventIdFilter,
-        string? sourceFilter)
+        LogFilter filter)
     {
-        if (!string.IsNullOrWhiteSpace(levelFilter))
-            query = query.Where(e => e.Level == levelFilter);
+        if (!string.IsNullOrWhiteSpace(filter.Level))
+            query = query.Where(e => e.Level == filter.Level);
 
-        if (startDate.HasValue)
-            query = query.Where(e => e.Timestamp >= startDate.Value);
+        if (filter.StartDate.HasValue)
+            query = query.Where(e => e.Timestamp >= filter.StartDate.Value);
 
-        if (endDate.HasValue)
-            query = query.Where(e => e.Timestamp <= endDate.Value);
+        if (filter.EndDate.HasValue)
+            query = query.Where(e => e.Timestamp <= filter.EndDate.Value);
 
-        if (!string.IsNullOrWhiteSpace(sessionId))
-            query = query.Where(e => e.SessionId == sessionId);
+        if (!string.IsNullOrWhiteSpace(filter.SessionId))
+            query = query.Where(e => e.SessionId == filter.SessionId);
 
-        if (!string.IsNullOrWhiteSpace(searchText))
+        if (!string.IsNullOrWhiteSpace(filter.SearchText))
         {
-            var searchPattern = $"%{EscapeLikePattern(searchText)}%";
+            var searchPattern = $"%{EscapeLikePattern(filter.SearchText)}%";
             query = query.Where(e =>
                 e.Message != null && EF.Functions.Like(e.Message, searchPattern, LikeEscapeCharacter));
         }
 
-        if (eventIdFilter.HasValue)
-            query = query.Where(e => e.EventId == eventIdFilter.Value);
+        if (filter.EventId.HasValue)
+            query = query.Where(e => e.EventId == filter.EventId.Value);
 
-        if (!string.IsNullOrWhiteSpace(sourceFilter))
-            query = query.Where(e => e.Source == sourceFilter);
+        if (!string.IsNullOrWhiteSpace(filter.Source))
+            query = query.Where(e => e.Source == filter.Source);
+
+        if (!string.IsNullOrWhiteSpace(filter.Fingerprint))
+            query = query.Where(e => e.Fingerprint == filter.Fingerprint);
+
+        if (!filter.IncludeMuted)
+        {
+            query = query.Where(e => !context.EventTypeStates.Any(
+                s => s.Fingerprint == e.Fingerprint && s.Mark == EventTypeMark.Muted));
+        }
 
         return query;
     }

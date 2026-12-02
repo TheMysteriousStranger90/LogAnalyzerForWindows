@@ -10,16 +10,32 @@ internal interface ILogRepository
     /// <returns>The number of entries stored.</returns>
     Task<int> SaveLogsAsync(IEnumerable<LogEntry> logs, string sessionId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// One page of entries, newest first.
+    /// </summary>
     Task<(List<LogEntry> Logs, int TotalCount)> GetLogsAsync(
         int pageNumber,
         int pageSize,
-        string? levelFilter = null,
-        DateTime? startDate = null,
-        DateTime? endDate = null,
-        string? sessionId = null,
-        string? searchText = null,
-        int? eventIdFilter = null,
-        string? sourceFilter = null);
+        LogFilter? filter = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The kinds of events among the filtered entries with their counts, the most recent first;
+    /// at most <paramref name="maxCount"/>.
+    /// </summary>
+    /// <returns>The groups, and the number of groups without the limit.</returns>
+    Task<(List<EventGroup> Groups, int TotalGroups)> GetEventGroupsAsync(
+        LogFilter filter,
+        int maxCount,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Marks a kind of event as known or muted; <see langword="null"/> removes the mark.</summary>
+    Task SetEventTypeMarkAsync(string fingerprint, EventTypeMark? mark, CancellationToken cancellationToken = default);
+
+    Task<Dictionary<string, EventTypeMark>> GetEventTypeMarksAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Every kind of event recorded so far from this computer's logs.</summary>
+    Task<HashSet<string>> GetRecordedFingerprintsAsync(CancellationToken cancellationToken = default);
 
     Task<List<string>> GetSessionIdsAsync();
 

@@ -157,6 +157,7 @@ internal sealed partial class App : Application
         services.AddSingleton<ExportViewModel>();
         services.AddSingleton<DashboardViewModel>();
         services.AddTransient<PaginationViewModel>();
+        services.AddTransient<EventGroupsViewModel>();
 
         // A fresh settings view model each time the dialog opens.
         services.AddTransient<SettingsViewModel>();
