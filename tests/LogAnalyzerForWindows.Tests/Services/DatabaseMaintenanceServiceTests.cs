@@ -31,6 +31,16 @@ public sealed class DatabaseMaintenanceServiceTests : IAsyncLifetime
             NullLogger<DatabaseMaintenanceService>.Instance);
     }
 
+    // About 12 KB each (message, full-text index and XML), so a few hundred exceed a megabyte.
+    private static List<LogEntry> LargeEntries(int first, int count) =>
+    [
+        .. Enumerable.Range(first, count).Select(i =>
+            TestLogs.Entry(i, message: $"Entry {i} " + string.Join(' ', Enumerable.Repeat($"word{i}", 600))) with
+            {
+                Xml = new string('x', 6000)
+            })
+    ];
+
     private static RetentionSettings Retention(int keepDays, int maxMb) => new() { KeepDays = keepDays, MaxDatabaseSizeMb = maxMb };
 
     [Fact]
@@ -73,11 +83,7 @@ public sealed class DatabaseMaintenanceServiceTests : IAsyncLifetime
     public async Task ApplyRetentionAsync_OverSizeLimit_DeletesTheOldestUntilUnderTheLimit()
     {
         // Arrange: about 300 x 12 KB, well over 2 MB.
-        var entries = Enumerable.Range(1, 300)
-            .Select(i => TestLogs.Entry(i, message: $"Entry {i} " + string.Join(' ', Enumerable.Repeat($"word{i}", 600)))
-                with
-            { Xml = new string('x', 6000) })
-            .ToList();
+        var entries = LargeEntries(first: 1, count: 300);
         await _repository.SaveLogsAsync(entries, "Session_A", Ct);
 
         // Act
@@ -113,6 +119,25 @@ public sealed class DatabaseMaintenanceServiceTests : IAsyncLifetime
         Assert.Equal(1, sameDay.Deleted);
         Assert.False(sameDay.Compacted);
         Assert.True(nextDay.Compacted);
+    }
+
+    [Fact]
+    public async Task ApplyRetentionAsync_SizeLimitAfterACompactionTheSameDay_CompactsAgain()
+    {
+        // Arrange: a deletion by age compacts first.
+        await _repository.SaveLogsAsync([TestLogs.Entry(1, timestamp: new DateTime(2026, 1, 1))], "Session_Old", Ct);
+        var byAge = await _service.ApplyRetentionAsync(Retention(keepDays: 30, maxMb: 0), Ct);
+        var entries = LargeEntries(first: 2, count: 300);
+        await _repository.SaveLogsAsync(entries, "Session_A", Ct);
+
+        // Act: minutes later, over the size limit.
+        var bySize = await _service.ApplyRetentionAsync(Retention(keepDays: 0, maxMb: 2), Ct);
+
+        // Assert: the file shrinks at once, so the size shown is within the limit.
+        Assert.True(byAge.Compacted);
+        Assert.True(bySize.DeletedBySize > 0);
+        Assert.True(bySize.Compacted);
+        Assert.True(bySize.SizeBytes <= 2 * Megabyte, $"Size after retention: {bySize.SizeBytes} bytes");
     }
 
     public ValueTask DisposeAsync()

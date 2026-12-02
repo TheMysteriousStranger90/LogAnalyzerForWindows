@@ -9,7 +9,7 @@ internal interface IDatabaseMaintenanceService
 {
     /// <summary>
     /// Deletes entries older than the kept period, then the oldest entries while the database is over the size limit.
-    /// After a deletion the file is compacted, at most once a day.
+    /// After a deletion the file is compacted: always when the size limit was exceeded, otherwise at most once a day.
     /// </summary>
     /// <remarks>
     /// Only stored entries are deleted: the user's marks and the record of when each kind of event was first seen stay.

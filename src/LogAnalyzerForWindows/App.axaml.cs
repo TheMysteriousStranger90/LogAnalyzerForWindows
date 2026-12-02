@@ -133,7 +133,8 @@ internal sealed partial class App : Application
 
         services.AddSingleton<IDatabaseInitializer, DatabaseInitializer>();
         services.AddSingleton<IElevationService, ElevationService>();
-        services.AddSingleton<IAutoStartTask, ScheduledTaskAutoStart>();
+        services.AddSingleton<ILegacyAutoStartTask, LegacyScheduledTask>();
+        services.AddSingleton<IAutoStartTask, RegistryAutoStart>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<ILogRepository, LogRepository>();
         services.AddSingleton<ILogStatisticsService, LogStatisticsService>();

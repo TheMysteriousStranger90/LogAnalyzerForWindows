@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
+using LogAnalyzerForWindows.Services;
 using LogAnalyzerForWindows.ViewModels.Messages;
 
 namespace LogAnalyzerForWindows.ViewModels;
@@ -72,6 +73,12 @@ internal sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool AutoStartWithWindows { get; set; }
+
+    /// <summary>The Store (MSIX) version: auto-start is turned on in Windows Settings > Apps > Startup.</summary>
+    public bool IsAutoStartManagedByWindows => _settingsService.IsAutoStartManagedByWindows;
+
+    [RelayCommand]
+    private void OpenWindowsStartupSettings() => _settingsService.OpenWindowsStartupSettings();
 
     [ObservableProperty]
     public partial bool MinimizeToTray { get; set; }
@@ -215,6 +222,11 @@ internal sealed partial class SettingsViewModel : ObservableObject
         {
             await SaveSettingsCoreAsync();
             StatusMessage = "Settings saved successfully!";
+        }
+        catch (AutoStartException ex)
+        {
+            await RefreshAutoStartStateAsync();
+            StatusMessage = $"Settings saved, but 'Start with Windows' was not changed: {ex.Message}";
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {

@@ -116,9 +116,21 @@
                                    Foreground="#0078D4" />
 
                         <CheckBox IsChecked="{Binding AutoStartWithWindows}"
-                                  Content="Start with Windows">
-                            <ToolTip.Tip>Automatically start the application when Windows starts</ToolTip.Tip>
+                                  Content="Start with Windows"
+                                  IsVisible="{Binding !IsAutoStartManagedByWindows}">
+                            <ToolTip.Tip>Automatically start the application when you sign in to Windows</ToolTip.Tip>
                         </CheckBox>
+
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10"
+                                    IsVisible="{Binding IsAutoStartManagedByWindows}">
+                            <TextBlock Text="Start with Windows is turned on in Windows Settings."
+                                       VerticalAlignment="Center"
+                                       TextWrapping="Wrap" />
+                            <Button Content="Open startup apps" Command="{Binding OpenWindowsStartupSettingsCommand}">
+                                <ToolTip.Tip>Windows Settings > Apps > Startup</ToolTip.Tip>
+                            </Button>
+                        </StackPanel>
 
                         <CheckBox IsChecked="{Binding MinimizeToTray}"
                                   Content="Minimize to system tray">

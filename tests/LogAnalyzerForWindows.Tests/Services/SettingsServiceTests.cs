@@ -197,5 +197,37 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(100, retention?.MaxDatabaseSizeMb);
     }
 
+    [Fact]
+    public async Task SaveSettingsAsync_AutoStartCannotBeChanged_SavesTheRestWithTheActualState()
+    {
+        // Arrange
+        _autoStart.Error = new InvalidOperationException("Access is denied.");
+        var service = CreateService();
+
+        // Act
+        var error = await Record.ExceptionAsync(() => service.SaveSettingsAsync(CreateSettings(autoStart: true)));
+
+        // Assert
+        Assert.IsType<AutoStartException>(error);
+        var reloaded = CreateService().GetSettings();
+        Assert.False(reloaded.General.AutoStartWithWindows); // what is registered, not what was asked for
+        Assert.Equal("smtp.example.com", reloaded.Smtp.Server);
+        Assert.True(reloaded.General.MinimizeToTray);
+    }
+
+    [Fact]
+    public async Task SaveSettingsAsync_AutoStartManagedByWindows_DoesNotFail()
+    {
+        // Arrange
+        _autoStart.IsManagedByWindows = true;
+        var service = CreateService();
+
+        // Act
+        await service.SaveSettingsAsync(CreateSettings(autoStart: true));
+
+        // Assert
+        Assert.True(service.IsAutoStartManagedByWindows);
+    }
+
     public void Dispose() => _directory.Dispose();
 }

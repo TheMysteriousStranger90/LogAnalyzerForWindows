@@ -73,20 +73,45 @@ internal sealed partial class SettingsService : ISettingsService
         !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.FromEmail) &&
         !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.Password);
 
+    public bool IsAutoStartManagedByWindows => _autoStartTask.IsManagedByWindows;
+
+    public void OpenWindowsStartupSettings() => _autoStartTask.OpenWindowsStartupSettings();
+
     public async Task SaveSettingsAsync(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+
+        // Auto-start first: the stored flag must say what is actually registered, also when the change failed.
+        var autoStart = settings.General.AutoStartWithWindows;
+        InvalidOperationException? autoStartError = null;
+        try
+        {
+            await _autoStartTask.SetEnabledAsync(autoStart).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            autoStartError = ex;
+            autoStart = await _autoStartTask.IsEnabledAsync().ConfigureAwait(false);
+        }
 
         // The settings window does not edit the saved filters: keep the stored ones.
         await WriteAsync(new AppSettings
         {
             Smtp = settings.Smtp,
-            General = settings.General,
+            General = new GeneralSettings
+            {
+                AutoStartWithWindows = autoStart,
+                MinimizeToTray = settings.General.MinimizeToTray,
+                StartMinimized = settings.General.StartMinimized
+            },
             Retention = settings.Retention ?? _cachedSettings.Retention,
             SavedFilters = _cachedSettings.SavedFilters
         }).ConfigureAwait(false);
 
-        await _autoStartTask.SetEnabledAsync(settings.General.AutoStartWithWindows).ConfigureAwait(false);
+        if (autoStartError is not null)
+        {
+            throw new AutoStartException(autoStartError.Message, autoStartError);
+        }
     }
 
     public Task SaveRetentionAsync(RetentionSettings retention)

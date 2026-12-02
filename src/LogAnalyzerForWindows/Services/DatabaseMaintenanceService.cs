@@ -14,7 +14,7 @@ internal sealed partial class DatabaseMaintenanceService(
     TimeProvider timeProvider,
     ILogger<DatabaseMaintenanceService> logger) : IDatabaseMaintenanceService, IDisposable
 {
-    /// <summary>Automatic compaction runs at most this often.</summary>
+    /// <summary>After deletions by age, compaction runs at most this often.</summary>
     internal static readonly TimeSpan CompactionInterval = TimeSpan.FromDays(1);
 
     private const long BytesPerMegabyte = 1024L * 1024L;
@@ -50,8 +50,10 @@ internal sealed partial class DatabaseMaintenanceService(
                 {
                     await statisticsService.InvalidateCacheAsync(ct: cancellationToken).ConfigureAwait(false);
 
+                    // Over the size limit the file must shrink now (the deletion alone only frees pages inside it);
+                    // after deletions by age once a day is enough.
                     var now = timeProvider.GetUtcNow();
-                    if (_lastCompactedAt is not { } last || now - last >= CompactionInterval)
+                    if (deletedBySize > 0 || _lastCompactedAt is not { } last || now - last >= CompactionInterval)
                     {
                         compacted = await CompactCoreAsync(context, cancellationToken).ConfigureAwait(false);
                     }

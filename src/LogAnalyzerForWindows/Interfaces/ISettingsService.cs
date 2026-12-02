@@ -9,6 +9,9 @@ internal interface ISettingsService
     /// <summary>
     /// Saves the SMTP, general and retention settings and applies auto-start. The saved filters stay as they are.
     /// </summary>
+    /// <exception cref="Services.AutoStartException">
+    /// Everything was saved, but auto-start could not be changed; the saved flag is the actual state.
+    /// </exception>
     Task SaveSettingsAsync(AppSettings settings);
 
     /// <summary>
@@ -25,7 +28,15 @@ internal interface ISettingsService
     bool IsSmtpConfigured();
 
     /// <summary>
-    /// Whether the auto-start task exists. Starts schtasks.exe: call it off the start-up path.
+    /// The packaged application: auto-start is turned on in Windows Settings, not here.
+    /// </summary>
+    bool IsAutoStartManagedByWindows { get; }
+
+    /// <summary>Opens Windows Settings > Apps > Startup.</summary>
+    void OpenWindowsStartupSettings();
+
+    /// <summary>
+    /// Whether auto-start is registered. May start schtasks.exe: call it off the start-up path.
     /// </summary>
     Task<bool> IsAutoStartEnabledAsync(CancellationToken cancellationToken = default);
 }
