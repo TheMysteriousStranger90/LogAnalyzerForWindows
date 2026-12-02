@@ -7,20 +7,8 @@ internal sealed class LogAnalyzerDbContext : DbContext
 {
     public DbSet<LogEntryEntity> LogEntries { get; set; } = null!;
 
-    public LogAnalyzerDbContext()
-    {
-    }
-
     public LogAnalyzerDbContext(DbContextOptions<LogAnalyzerDbContext> options) : base(options)
     {
-    }
-
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        if (!optionsBuilder.IsConfigured)
-        {
-            optionsBuilder.UseSqlite(DbContextConfig.ConnectionString);
-        }
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

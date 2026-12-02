@@ -26,7 +26,6 @@ internal interface ILogRepository
 
     Task<List<string>> GetDistinctSourcesAsync(string? sessionId = null);
     Task<List<int>> GetDistinctEventIdsAsync(string? sessionId = null, int maxCount = 100);
-    Task<int> DeleteOldLogsAsync(DateTime olderThan);
     Task<int> ClearAllLogsAsync();
     Task<Dictionary<string, int>> GetLogStatisticsAsync(string? sessionId = null);
 
@@ -43,9 +42,6 @@ internal interface ILogRepository
         TimeSpan? groupBy = null,
         CancellationToken cancellationToken = default);
 
-    Task<Dictionary<string, int>> GetLogsByLevelAsync(
-        string? sessionId = null,
-        CancellationToken cancellationToken = default);
 
     Task<List<(string Source, int Count)>> GetTopSourcesAsync(
         int top = 10,

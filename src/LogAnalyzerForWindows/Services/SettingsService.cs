@@ -1,17 +1,24 @@
-﻿using Microsoft.Extensions.Logging;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
+using Microsoft.Extensions.Logging;
 
 namespace LogAnalyzerForWindows.Services;
 
+/// <summary>
+/// Application settings in <c>%LOCALAPPDATA%\AzioEventLogAnalyzer\settings.json</c>; the SMTP password is protected with DPAPI.
+/// Auto-start is a scheduled task created on logon.
+/// </summary>
 internal sealed partial class SettingsService : ISettingsService
 {
+    private const string AppFolderName = "AzioEventLogAnalyzer";
     private const string SettingsFileName = "settings.json";
     private const string TaskName = "AzioEventLogAnalyzer";
+    private const int SchtasksNotFoundExitCode = 1;
+    private static readonly TimeSpan SchtasksTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -20,25 +27,39 @@ internal sealed partial class SettingsService : ISettingsService
 
     private readonly string _settingsFilePath;
     private readonly byte[] _encryptionKey;
+    private readonly IElevationService _elevationService;
     private readonly ILogger _logger;
     private AppSettings _cachedSettings = new();
 
-    public SettingsService(ILogger<SettingsService> logger)
+    public SettingsService(IElevationService elevationService, ILogger<SettingsService> logger)
     {
+        _elevationService = elevationService;
         _logger = logger;
+
         var appFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "AzioEventLogAnalyzer");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppFolderName);
         Directory.CreateDirectory(appFolder);
         _settingsFilePath = Path.Combine(appFolder, SettingsFileName);
 
         var machineId = Environment.MachineName + Environment.UserName;
         _encryptionKey = SHA256.HashData(Encoding.UTF8.GetBytes(machineId));
 
+        MoveLegacySettingsFile();
         LoadSettings();
     }
 
     public AppSettings GetSettings() => _cachedSettings;
+
+    public SmtpSettings GetSmtpSettings() => _cachedSettings.Smtp;
+
+    public GeneralSettings GetGeneralSettings() => _cachedSettings.General;
+
+    public bool IsSmtpConfigured() =>
+        !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.Server) &&
+        _cachedSettings.Smtp.Port > 0 &&
+        !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.FromEmail) &&
+        !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.Password);
 
     public async Task SaveSettingsAsync(AppSettings settings)
     {
@@ -64,31 +85,59 @@ internal sealed partial class SettingsService : ISettingsService
             await File.WriteAllTextAsync(_settingsFilePath, json).ConfigureAwait(false);
 
             _cachedSettings = settings;
-
-            await UpdateAutoStartTaskAsync(settings.General.AutoStartWithWindows).ConfigureAwait(false);
         }
         catch (IOException ex)
         {
             LogSaveFailed(_logger, ex);
             throw;
         }
+
+        await UpdateAutoStartTaskAsync(settings.General.AutoStartWithWindows).ConfigureAwait(false);
     }
 
-    public SmtpSettings GetSmtpSettings() => _cachedSettings.Smtp;
-
-    public GeneralSettings GetGeneralSettings() => _cachedSettings.General;
-
-    public bool IsSmtpConfigured()
+    /// <summary>
+    /// Asks the Task Scheduler whether the auto-start task exists (the stored setting may be out of date).
+    /// </summary>
+    public async Task<bool> IsAutoStartEnabledAsync(CancellationToken cancellationToken = default)
     {
-        return !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.Server) &&
-               _cachedSettings.Smtp.Port > 0 &&
-               !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.FromEmail) &&
-               !string.IsNullOrWhiteSpace(_cachedSettings.Smtp.Password);
+        try
+        {
+            var exitCode = await RunSchtasksAsync(["/Query", "/TN", TaskName], cancellationToken).ConfigureAwait(false);
+            return exitCode == 0;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception
+                                       or OperationCanceledException)
+        {
+            LogAutoStartCheckFailed(_logger, ex);
+            return _cachedSettings.General.AutoStartWithWindows;
+        }
     }
 
-    public bool IsAutoStartEnabled()
+    /// <summary>
+    /// Settings were stored in Documents before; move them next to the database, once.
+    /// </summary>
+    private void MoveLegacySettingsFile()
     {
-        return CheckScheduledTaskExists();
+        var legacyPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            AppFolderName,
+            SettingsFileName);
+
+        if (File.Exists(_settingsFilePath) || !File.Exists(legacyPath))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Move(legacyPath, _settingsFilePath);
+            LogLegacySettingsMoved(_logger);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The old file stays where it is; defaults are used and the next save writes the new location.
+            LogLegacySettingsMoveFailed(_logger, ex);
+        }
     }
 
     private void LoadSettings()
@@ -98,7 +147,6 @@ internal sealed partial class SettingsService : ISettingsService
             if (!File.Exists(_settingsFilePath))
             {
                 _cachedSettings = new AppSettings();
-                SyncAutoStartSetting();
                 return;
             }
 
@@ -109,50 +157,12 @@ internal sealed partial class SettingsService : ISettingsService
             {
                 loadedSettings.Smtp.Password = DecryptPassword(loadedSettings.Smtp.Password);
                 _cachedSettings = loadedSettings;
-                SyncAutoStartSetting();
             }
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             LogLoadFailed(_logger, ex);
             _cachedSettings = new AppSettings();
-        }
-        catch (IOException ex)
-        {
-            LogLoadFailed(_logger, ex);
-            _cachedSettings = new AppSettings();
-        }
-    }
-
-    private void SyncAutoStartSetting()
-    {
-        _cachedSettings.General.AutoStartWithWindows = CheckScheduledTaskExists();
-    }
-
-    private bool CheckScheduledTaskExists()
-    {
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "schtasks.exe",
-                Arguments = $"/Query /TN \"{TaskName}\" /FO LIST",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(startInfo);
-            if (process == null) return false;
-
-            process.WaitForExit(5000);
-            return process.ExitCode == 0;
-        }
-        catch (Exception ex)
-        {
-            LogAutoStartCheckFailed(_logger, ex);
-            return false;
         }
     }
 
@@ -169,7 +179,8 @@ internal sealed partial class SettingsService : ISettingsService
                 await DeleteScheduledTaskAsync().ConfigureAwait(false);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception
+                                       or OperationCanceledException)
         {
             LogAutoStartUpdateFailed(_logger, ex);
             throw new InvalidOperationException($"Failed to update auto-start: {ex.Message}", ex);
@@ -184,67 +195,79 @@ internal sealed partial class SettingsService : ISettingsService
             throw new InvalidOperationException("Cannot determine executable path");
         }
 
-        await DeleteScheduledTaskAsync().ConfigureAwait(false);
+        // HIGHEST needs administrator rights. Without them the task starts the app with the user's rights.
+        var runLevel = _elevationService.IsElevated ? "HIGHEST" : "LIMITED";
 
-        var arguments = $"/Create /TN \"{TaskName}\" " +
-                        $"/TR \"\\\"{exePath}\\\"\" " +
-                        "/SC ONLOGON " +
-                        "/RL HIGHEST " +
-                        "/F " +
-                        "/DELAY 0000:30";
+        string[] arguments =
+        [
+            "/Create", "/TN", TaskName,
+            "/TR", $"\"{exePath}\"",
+            "/SC", "ONLOGON",
+            "/RL", runLevel,
+            "/DELAY", "0000:30",
+            "/F"
+        ];
 
-        await RunSchtasksAsync(arguments).ConfigureAwait(false);
-        LogAutoStartTaskCreated(_logger, TaskName);
+        var exitCode = await RunSchtasksAsync(arguments).ConfigureAwait(false);
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException($"schtasks.exe failed with exit code {exitCode}.");
+        }
+
+        LogAutoStartTaskCreated(_logger, TaskName, runLevel);
     }
 
     private async Task DeleteScheduledTaskAsync()
     {
-        var arguments = $"/Delete /TN \"{TaskName}\" /F";
+        var exitCode = await RunSchtasksAsync(["/Delete", "/TN", TaskName, "/F"]).ConfigureAwait(false);
 
-        try
+        switch (exitCode)
         {
-            await RunSchtasksAsync(arguments).ConfigureAwait(false);
-            LogAutoStartTaskDeleted(_logger, TaskName);
-        }
-        catch
-        {
+            case 0:
+                LogAutoStartTaskDeleted(_logger, TaskName);
+                break;
+            case SchtasksNotFoundExitCode:
+                // The task did not exist: nothing to delete.
+                break;
+            default:
+                throw new InvalidOperationException($"schtasks.exe failed with exit code {exitCode}.");
         }
     }
 
-    private async Task RunSchtasksAsync(string arguments)
+    /// <returns>The exit code of schtasks.exe.</returns>
+    private async Task<int> RunSchtasksAsync(IEnumerable<string> arguments, CancellationToken cancellationToken = default)
     {
         var startInfo = new ProcessStartInfo
         {
             FileName = "schtasks.exe",
-            Arguments = arguments,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
 
-        using var process = Process.Start(startInfo);
-        if (process == null)
+        // ArgumentList quotes each argument; no manual escaping of paths with spaces.
+        foreach (var argument in arguments)
         {
-            throw new InvalidOperationException("Failed to start schtasks.exe");
+            startInfo.ArgumentList.Add(argument);
         }
 
-        var output = await process.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
-        var error = await process.StandardError.ReadToEndAsync().ConfigureAwait(false);
+        using var process = Process.Start(startInfo)
+                            ?? throw new InvalidOperationException("Failed to start schtasks.exe");
 
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SchtasksTimeout);
+
+        var output = await process.StandardOutput.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
+        var error = await process.StandardError.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
+        await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
 
         if (process.ExitCode != 0)
         {
             LogSchtasksFailed(_logger, process.ExitCode, output, error);
-
-            if (process.ExitCode == 1 && arguments.Contains("/Delete", StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            throw new InvalidOperationException($"schtasks.exe failed with exit code {process.ExitCode}: {error}");
         }
+
+        return process.ExitCode;
     }
 
     private string EncryptPassword(string password)
@@ -255,10 +278,7 @@ internal sealed partial class SettingsService : ISettingsService
         try
         {
             var passwordBytes = Encoding.UTF8.GetBytes(password);
-            var encryptedBytes = System.Security.Cryptography.ProtectedData.Protect(
-                passwordBytes,
-                _encryptionKey,
-                System.Security.Cryptography.DataProtectionScope.CurrentUser);
+            var encryptedBytes = ProtectedData.Protect(passwordBytes, _encryptionKey, DataProtectionScope.CurrentUser);
             return Convert.ToBase64String(encryptedBytes);
         }
         catch (CryptographicException ex)
@@ -276,18 +296,10 @@ internal sealed partial class SettingsService : ISettingsService
         try
         {
             var encryptedBytes = Convert.FromBase64String(encryptedPassword);
-            var decryptedBytes = System.Security.Cryptography.ProtectedData.Unprotect(
-                encryptedBytes,
-                _encryptionKey,
-                System.Security.Cryptography.DataProtectionScope.CurrentUser);
+            var decryptedBytes = ProtectedData.Unprotect(encryptedBytes, _encryptionKey, DataProtectionScope.CurrentUser);
             return Encoding.UTF8.GetString(decryptedBytes);
         }
-        catch (FormatException ex)
-        {
-            LogPasswordProtectionFailed(_logger, ex);
-            return string.Empty;
-        }
-        catch (CryptographicException ex)
+        catch (Exception ex) when (ex is FormatException or CryptographicException)
         {
             LogPasswordProtectionFailed(_logger, ex);
             return string.Empty;
@@ -300,14 +312,20 @@ internal sealed partial class SettingsService : ISettingsService
     [LoggerMessage(Level = LogLevel.Warning, Message = "Reading settings failed; using defaults")]
     private static partial void LogLoadFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Settings moved from Documents to the local application data folder")]
+    private static partial void LogLegacySettingsMoved(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Moving settings from Documents failed")]
+    private static partial void LogLegacySettingsMoveFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Checking the auto-start task failed")]
     private static partial void LogAutoStartCheckFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Updating the auto-start task failed")]
     private static partial void LogAutoStartUpdateFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Auto-start task {TaskName} created")]
-    private static partial void LogAutoStartTaskCreated(ILogger logger, string taskName);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Auto-start task {TaskName} created (run level {RunLevel})")]
+    private static partial void LogAutoStartTaskCreated(ILogger logger, string taskName, string runLevel);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Auto-start task {TaskName} deleted")]
     private static partial void LogAutoStartTaskDeleted(ILogger logger, string taskName);

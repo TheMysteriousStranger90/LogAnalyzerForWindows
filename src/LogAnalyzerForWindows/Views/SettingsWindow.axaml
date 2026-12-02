@@ -7,6 +7,7 @@
         x:Class="LogAnalyzerForWindows.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="Settings"
+        ExtendClientAreaToDecorationsHint="False"
         Width="500"
         Height="650"
         WindowStartupLocation="CenterOwner"

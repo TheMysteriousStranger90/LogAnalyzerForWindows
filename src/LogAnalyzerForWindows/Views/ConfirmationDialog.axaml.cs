@@ -21,8 +21,7 @@ internal sealed partial class ConfirmationDialog : Window
     /// <param name="isDestructive">
     /// Shows the confirm button in red and makes Cancel the default button, so Enter does not confirm by accident.
     /// </param>
-    /// <param name="showCancel"><see langword="false"/> for a plain message with a single button.</param>
-    public ConfirmationDialog(string title, string message, string confirmButtonText, bool isDestructive, bool showCancel)
+    public ConfirmationDialog(string title, string message, string confirmButtonText, bool isDestructive)
         : this()
     {
         Title = title;
@@ -33,7 +32,6 @@ internal sealed partial class ConfirmationDialog : Window
 
         messageText.Text = message;
         confirmButton.Content = confirmButtonText;
-        cancelButton.IsVisible = showCancel;
 
         if (isDestructive)
         {

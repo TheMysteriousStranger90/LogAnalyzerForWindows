@@ -202,7 +202,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         try
         {
             var deletedCount = await _logRepository.DeleteSessionAsync(sessionId);
-            _statisticsService.InvalidateCache();
+            await _statisticsService.InvalidateCacheAsync();
 
             _status.Message = $"Deleted {deletedCount} logs from session '{sessionId}'.";
 
@@ -246,7 +246,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         try
         {
             var deletedCount = await _logRepository.ClearAllLogsAsync();
-            _statisticsService.InvalidateCache();
+            await _statisticsService.InvalidateCacheAsync();
 
             _status.Message = $"Deleted {deletedCount} log entries. Database cleared.";
 

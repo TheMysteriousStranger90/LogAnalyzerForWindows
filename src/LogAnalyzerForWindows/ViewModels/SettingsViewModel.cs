@@ -67,8 +67,6 @@ internal sealed partial class SettingsViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
     public partial string TestEmail { get; set; } = string.Empty;
 
-    public event Action? SettingsSaved;
-
     private void LoadSettings()
     {
         var settings = _settingsService.GetSettings();
@@ -80,11 +78,18 @@ internal sealed partial class SettingsViewModel : ObservableObject
         Password = settings.Smtp.Password;
         UseTls = settings.Smtp.UseTls;
 
-        AutoStartWithWindows = _settingsService.IsAutoStartEnabled();
+        // The stored value is shown at once; the Task Scheduler check below corrects it if needed.
+        AutoStartWithWindows = settings.General.AutoStartWithWindows;
+        _ = RefreshAutoStartStateAsync();
         MinimizeToTray = settings.General.MinimizeToTray;
         StartMinimized = settings.General.StartMinimized;
 
         TestEmail = FromEmail;
+    }
+
+    private async Task RefreshAutoStartStateAsync()
+    {
+        AutoStartWithWindows = await _settingsService.IsAutoStartEnabledAsync();
     }
 
     private bool CanSave() => !IsSaving && !IsTesting;
@@ -99,7 +104,6 @@ internal sealed partial class SettingsViewModel : ObservableObject
         {
             await SaveSettingsCoreAsync();
             StatusMessage = "Settings saved successfully!";
-            SettingsSaved?.Invoke();
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {

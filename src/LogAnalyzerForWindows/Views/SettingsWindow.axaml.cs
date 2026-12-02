@@ -15,7 +15,6 @@ internal sealed partial class SettingsWindow : Window
     public SettingsWindow(SettingsViewModel viewModel) : this()
     {
         DataContext = viewModel;
-        viewModel.SettingsSaved += OnSettingsSaved;
     }
 
     private void InitializeComponent()
@@ -23,22 +22,8 @@ internal sealed partial class SettingsWindow : Window
         AvaloniaXamlLoader.Load(this);
     }
 
-    private void OnSettingsSaved()
-    {
-        // Optionally close after save
-    }
-
     private void OnCancelClick(object? sender, RoutedEventArgs e)
     {
         Close();
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        if (DataContext is SettingsViewModel vm)
-        {
-            vm.SettingsSaved -= OnSettingsSaved;
-        }
-        base.OnClosed(e);
     }
 }

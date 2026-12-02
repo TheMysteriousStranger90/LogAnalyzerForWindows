@@ -123,6 +123,7 @@ internal sealed partial class App : Application
         // Serilog's static logger is created in Program.Main and flushed there on exit.
         services.AddLogging(builder => builder.ClearProviders().AddSerilog(dispose: false));
         services.AddSingleton(TimeProvider.System);
+        services.AddHybridCache();
 
         services.AddDbContextFactory<LogAnalyzerDbContext>(options =>
         {

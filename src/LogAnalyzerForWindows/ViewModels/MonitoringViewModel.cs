@@ -354,7 +354,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         try
         {
             await _logRepository.SaveLogsAsync(logs, sessionId);
-            _statisticsService.InvalidateCache(sessionId);
+            await _statisticsService.InvalidateCacheAsync(sessionId);
 
             // Messages are delivered on the UI thread.
             _dispatcher.Post(() => _messenger.Send(new LogsSavedMessage(sessionId)));
@@ -386,7 +386,6 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
                 _status.Message = _lastMonitoringError is null
                     ? "Monitoring stopped."
                     : $"Monitoring stopped: {_lastMonitoringError}";
-                _statisticsService.InvalidateCache();
             }
 
             _messenger.Send(new MonitoringStateChangedMessage(IsMonitoring));

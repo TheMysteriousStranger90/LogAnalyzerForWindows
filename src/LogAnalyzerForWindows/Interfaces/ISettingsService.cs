@@ -9,5 +9,9 @@ internal interface ISettingsService
     SmtpSettings GetSmtpSettings();
     GeneralSettings GetGeneralSettings();
     bool IsSmtpConfigured();
-    bool IsAutoStartEnabled();
+
+    /// <summary>
+    /// Whether the auto-start task exists. Starts schtasks.exe: call it off the start-up path.
+    /// </summary>
+    Task<bool> IsAutoStartEnabledAsync(CancellationToken cancellationToken = default);
 }

@@ -20,7 +20,6 @@ internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) :
     private bool _disposed;
     private bool _pendingMinimizeToTray;
 
-    public event Action? ShowWindowRequested;
     public event Action? ExitRequested;
 
     public void Initialize(Window mainWindow)
@@ -133,7 +132,7 @@ internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) :
 
     private void OnTrayIconClicked(object? sender, EventArgs e) => ShowWindow();
 
-    public void ShowTrayIcon()
+    private void ShowTrayIcon()
     {
         Dispatcher.UIThread.Post(() =>
         {
@@ -144,7 +143,7 @@ internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) :
         });
     }
 
-    public void HideTrayIcon()
+    private void HideTrayIcon()
     {
         Dispatcher.UIThread.Post(() =>
         {
@@ -182,8 +181,6 @@ internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) :
         }, DispatcherPriority.Background);
     }
 
-    public void RestoreFromTray() => ShowWindow();
-
     public void ShowWindow()
     {
         if (_mainWindow is null) return;
@@ -196,7 +193,6 @@ internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) :
             _mainWindow.Activate();
             _mainWindow.Focus();
             HideTrayIcon();
-            ShowWindowRequested?.Invoke();
         });
     }
 
@@ -210,17 +206,6 @@ internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) :
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.Shutdown();
-            }
-        });
-    }
-
-    public void UpdateToolTip(string text)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_trayIcon is not null)
-            {
-                _trayIcon.ToolTipText = text;
             }
         });
     }

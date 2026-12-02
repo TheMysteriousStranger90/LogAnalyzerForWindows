@@ -5,6 +5,7 @@
         mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="180"
         x:Class="LogAnalyzerForWindows.Views.ConfirmationDialog"
         Title="Confirm"
+        ExtendClientAreaToDecorationsHint="False"
         Width="440"
         SizeToContent="Height"
         MinHeight="160"

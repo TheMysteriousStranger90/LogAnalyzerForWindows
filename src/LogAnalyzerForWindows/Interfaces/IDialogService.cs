@@ -23,6 +23,4 @@ internal interface IDialogService
         string message,
         string confirmButtonText = "OK",
         bool isDestructive = false);
-
-    Task ShowMessageAsync(string title, string message);
 }

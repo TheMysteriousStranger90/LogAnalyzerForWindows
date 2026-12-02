@@ -156,18 +156,6 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
         }
     }
 
-    public async Task<int> DeleteOldLogsAsync(DateTime olderThan)
-    {
-        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-        await using (context)
-        {
-            return await context.LogEntries
-                .Where(e => e.CreatedAt < olderThan)
-                .ExecuteDeleteAsync()
-                .ConfigureAwait(false);
-        }
-    }
-
     public async Task<int> ClearAllLogsAsync()
     {
         var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
@@ -218,55 +206,11 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
             if (endDate.HasValue)
                 query = query.Where(l => l.Timestamp <= endDate.Value);
 
-            // A DbContext does not support concurrent operations: the queries run one after another.
             var levelCounts = await query
                 .GroupBy(l => l.Level ?? "Unknown")
                 .Select(g => new { Level = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.Level, x => x.Count, cancellationToken)
                 .ConfigureAwait(false);
-
-            var logsBySource = await query
-                .Where(l => l.Source != null)
-                .GroupBy(l => l.Source!)
-                .Select(g => new { Source = g.Key, Count = g.Count() })
-                .OrderByDescending(x => x.Count)
-                .Take(15)
-                .ToDictionaryAsync(x => x.Source, x => x.Count, cancellationToken)
-                .ConfigureAwait(false);
-
-            var topEventIds = await query
-                .Where(l => l.EventId.HasValue)
-                .GroupBy(l => l.EventId!.Value)
-                .Select(g => new { EventId = g.Key, Count = g.Count() })
-                .OrderByDescending(x => x.Count)
-                .Take(10)
-                .ToDictionaryAsync(x => x.EventId, x => x.Count, cancellationToken)
-                .ConfigureAwait(false);
-
-            var logsByHourRaw = await query
-                .Where(l => l.Timestamp.HasValue)
-                .GroupBy(l => new
-                { l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day, l.Timestamp.Value.Hour })
-                .Select(g => new { Date = g.Key, Count = g.Count() })
-                .OrderBy(x => x.Date.Year).ThenBy(x => x.Date.Month).ThenBy(x => x.Date.Day).ThenBy(x => x.Date.Hour)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            var logsByDayRaw = await query
-                .Where(l => l.Timestamp.HasValue)
-                .GroupBy(l => new { l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day })
-                .Select(g => new { Date = g.Key, Count = g.Count() })
-                .OrderBy(x => x.Date.Year).ThenBy(x => x.Date.Month).ThenBy(x => x.Date.Day)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            var logsByHour = logsByHourRaw.ToDictionary(
-                x => new DateTime(x.Date.Year, x.Date.Month, x.Date.Day, x.Date.Hour, 0, 0),
-                x => x.Count);
-
-            var logsByDay = logsByDayRaw.ToDictionary(
-                x => new DateTime(x.Date.Year, x.Date.Month, x.Date.Day),
-                x => x.Count);
 
             var totalCount = levelCounts.Values.Sum();
 
@@ -278,11 +222,7 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                 InformationCount = levelCounts.GetValueOrDefault("Information", 0),
                 AuditSuccessCount = levelCounts.GetValueOrDefault("AuditSuccess", 0),
                 AuditFailureCount = levelCounts.GetValueOrDefault("AuditFailure", 0),
-                OtherCount = levelCounts.GetValueOrDefault("Other", 0) + levelCounts.GetValueOrDefault("Unknown", 0),
-                LogsBySource = logsBySource,
-                LogsByHour = logsByHour,
-                LogsByDay = logsByDay,
-                TopEventIds = topEventIds
+                OtherCount = levelCounts.GetValueOrDefault("Other", 0) + levelCounts.GetValueOrDefault("Unknown", 0)
             };
         }
     }
@@ -325,9 +265,7 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                 result = grouped.Select(g => new TimeSeriesPoint
                 {
                     Time = new DateTime(g.Date.Year, g.Date.Month, g.Date.Day),
-                    Count = g.Count,
-                    Label = new DateTime(g.Date.Year, g.Date.Month, g.Date.Day).ToString("dd MMM",
-                        CultureInfo.InvariantCulture)
+                    Count = g.Count
                 }).ToList();
             }
             else
@@ -350,33 +288,11 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
                 result = grouped.Select(g => new TimeSeriesPoint
                 {
                     Time = new DateTime(g.Date.Year, g.Date.Month, g.Date.Day, g.Date.Hour, 0, 0),
-                    Count = g.Count,
-                    Label = new DateTime(g.Date.Year, g.Date.Month, g.Date.Day, g.Date.Hour, 0, 0).ToString("HH:mm",
-                        CultureInfo.InvariantCulture)
+                    Count = g.Count
                 }).ToList();
             }
 
             return result;
-        }
-    }
-
-    public async Task<Dictionary<string, int>> GetLogsByLevelAsync(
-        string? sessionId = null,
-        CancellationToken cancellationToken = default)
-    {
-        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using (context.ConfigureAwait(false))
-        {
-            var query = context.LogEntries.AsNoTracking().AsQueryable();
-
-            if (!string.IsNullOrEmpty(sessionId))
-                query = query.Where(l => l.SessionId == sessionId);
-
-            return await query
-                .GroupBy(l => l.Level ?? "Unknown")
-                .Select(g => new { Level = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.Level, x => x.Count, cancellationToken)
-                .ConfigureAwait(false);
         }
     }
 

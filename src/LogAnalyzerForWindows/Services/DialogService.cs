@@ -34,19 +34,8 @@ internal sealed class DialogService : IDialogService
             return false;
         }
 
-        var dialog = new ConfirmationDialog(title, message, confirmButtonText, isDestructive, showCancel: true);
+        var dialog = new ConfirmationDialog(title, message, confirmButtonText, isDestructive);
         return await dialog.ShowDialog<bool>(owner);
-    }
-
-    public async Task ShowMessageAsync(string title, string message)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(message);
-
-        if (GetMainWindow() is { } owner)
-        {
-            var dialog = new ConfirmationDialog(title, message, "OK", isDestructive: false, showCancel: false);
-            await dialog.ShowDialog<bool>(owner);
-        }
     }
 
     private static Window? GetMainWindow() =>

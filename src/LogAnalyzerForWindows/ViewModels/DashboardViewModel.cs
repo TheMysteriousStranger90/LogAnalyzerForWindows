@@ -115,7 +115,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
     /// </summary>
     public async Task ReloadAllAsync()
     {
-        _statisticsService.InvalidateCache();
+        await _statisticsService.InvalidateCacheAsync();
         await LoadSessionsAsync();
         await LoadDashboardDataAsync();
     }
@@ -200,8 +200,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Name = "Time",
-                NamePaint = new SolidColorPaint(SKColors.White),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                NamePaint = new SolidColorPaint(ChartPalette.AxisName),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 LabelsRotation = 45
             }
         ];
@@ -211,8 +211,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Name = "Count",
-                NamePaint = new SolidColorPaint(SKColors.White),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                NamePaint = new SolidColorPaint(ChartPalette.AxisName),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 MinLimit = 0
             }
         ];
@@ -222,7 +222,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Labels = [],
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 LabelsRotation = 45
             }
         ];
@@ -232,8 +232,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Name = "Count",
-                NamePaint = new SolidColorPaint(SKColors.White),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                NamePaint = new SolidColorPaint(ChartPalette.AxisName),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 MinLimit = 0
             }
         ];
@@ -243,7 +243,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Labels = [],
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 TextSize = 12
             }
         ];
@@ -253,8 +253,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Name = "Count",
-                NamePaint = new SolidColorPaint(SKColors.White),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                NamePaint = new SolidColorPaint(ChartPalette.AxisName),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 MinLimit = 0
             }
         ];
@@ -264,12 +264,12 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
     {
         var data = new List<(string Name, int Value, SKColor Color)>
         {
-            ("Error", stats.ErrorCount, SKColors.Red),
-            ("Warning", stats.WarningCount, SKColors.Orange),
-            ("Information", stats.InformationCount, SKColors.DodgerBlue),
-            ("Audit Success", stats.AuditSuccessCount, SKColors.LimeGreen),
-            ("Audit Failure", stats.AuditFailureCount, SKColors.DarkOrange),
-            ("Other", stats.OtherCount, SKColors.Gray)
+            ("Error", stats.ErrorCount, ChartPalette.Error),
+            ("Warning", stats.WarningCount, ChartPalette.Warning),
+            ("Information", stats.InformationCount, ChartPalette.Information),
+            ("Audit Success", stats.AuditSuccessCount, ChartPalette.AuditSuccess),
+            ("Audit Failure", stats.AuditFailureCount, ChartPalette.AuditFailure),
+            ("Other", stats.OtherCount, ChartPalette.Other)
         };
 
         LevelPieSeries = data
@@ -280,7 +280,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 Values = [new(d.Value)],
                 Fill = new SolidColorPaint(d.Color),
                 DataLabelsPosition = LiveChartsCore.Measure.PolarLabelsPosition.Middle,
-                DataLabelsPaint = new SolidColorPaint(SKColors.White),
+                DataLabelsPaint = new SolidColorPaint(ChartPalette.DataLabel),
                 DataLabelsSize = 12,
                 DataLabelsFormatter = _ => $"{d.Name} {d.Value}"
             })
@@ -302,10 +302,10 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             {
                 Name = "Log Events",
                 Values = timeSeries.Select(p => new DateTimePoint(p.Time, p.Count)).ToList(),
-                Fill = new SolidColorPaint(SKColors.DodgerBlue.WithAlpha(50)),
-                Stroke = new SolidColorPaint(SKColors.DodgerBlue, 2),
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
-                GeometryStroke = new SolidColorPaint(SKColors.White, 1),
+                Fill = new SolidColorPaint(ChartPalette.TimelineArea),
+                Stroke = new SolidColorPaint(ChartPalette.Timeline, 2),
+                GeometryFill = new SolidColorPaint(ChartPalette.Timeline),
+                GeometryStroke = new SolidColorPaint(ChartPalette.TimelinePointOutline, 1),
                 GeometrySize = 6,
                 LineSmoothness = 0.3
             }
@@ -316,14 +316,14 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new DateTimeAxis(TimeSpan.FromHours(1), date => date.ToString("HH:mm", CultureInfo.InvariantCulture))
             {
                 Name = "Time",
-                NamePaint = new SolidColorPaint(SKColors.White),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                NamePaint = new SolidColorPaint(ChartPalette.AxisName),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 LabelsRotation = 45
             }
         ];
     }
 
-    private void UpdateTopSourcesChart(List<(string Source, int Count)> topSources)
+    private void UpdateTopSourcesChart(List<SourceCount> topSources)
     {
         if (topSources.Count == 0)
         {
@@ -337,7 +337,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             {
                 Name = "Events",
                 Values = topSources.Select(s => s.Count).ToArray(),
-                Fill = new SolidColorPaint(SKColors.MediumPurple),
+                Fill = new SolidColorPaint(ChartPalette.Sources),
                 Stroke = null,
                 MaxBarWidth = 40
             }
@@ -348,18 +348,18 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Labels = topSources.Select(s => TruncateString(s.Source, 20)).ToArray(),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 LabelsRotation = 45
             }
         ];
     }
 
-    private void UpdateTopEventIdsChart(List<(int EventId, int Count)> topEventIds)
+    private void UpdateTopEventIdsChart(List<EventIdCount> topEventIds)
     {
         if (topEventIds.Count == 0)
         {
             TopEventIdsSeries = [];
-            EventIdsYAxes = [new Axis { Labels = [] }];
+            EventIdsYAxes = [new Axis { Labels = [], LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels) }];
             return;
         }
 
@@ -369,10 +369,10 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             {
                 Name = "Event Count",
                 Values = topEventIds.Select(e => e.Count).ToArray(),
-                Fill = new SolidColorPaint(SKColors.Coral),
+                Fill = new SolidColorPaint(ChartPalette.EventIds),
                 Stroke = null,
                 MaxBarWidth = 25,
-                DataLabelsPaint = new SolidColorPaint(SKColors.White),
+                DataLabelsPaint = new SolidColorPaint(ChartPalette.DataLabel),
                 DataLabelsPosition = LiveChartsCore.Measure.DataLabelsPosition.End,
                 DataLabelsFormatter = point => point.Coordinate.PrimaryValue.ToString(CultureInfo.InvariantCulture)
             }
@@ -383,7 +383,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Labels = topEventIds.Select(e => $"ID: {e.EventId}").ToArray(),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 TextSize = 11
             }
         ];
@@ -393,8 +393,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             new Axis
             {
                 Name = "Count",
-                NamePaint = new SolidColorPaint(SKColors.White),
-                LabelsPaint = new SolidColorPaint(SKColors.LightGray),
+                NamePaint = new SolidColorPaint(ChartPalette.AxisName),
+                LabelsPaint = new SolidColorPaint(ChartPalette.AxisLabels),
                 MinLimit = 0
             }
         ];
