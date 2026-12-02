@@ -1,0 +1,23 @@
+<Project>
+    <!-- Shared settings for every project in the repository (src/ and tests/). -->
+    <PropertyGroup>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <LangVersion>latest</LangVersion>
+        <Features>strict</Features>
+
+        <!-- Code analysis -->
+        <AnalysisLevel>latest</AnalysisLevel>
+        <AnalysisMode>All</AnalysisMode>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <WarningsNotAsErrors>CA1031;CA1812;CA2007;CA1515;CA1062</WarningsNotAsErrors>
+
+        <!-- Repository info -->
+        <Authors>Bohdan Harabadzhyu</Authors>
+        <Company>Bohdan Harabadzhyu</Company>
+        <RepositoryUrl>https://github.com/TheMysteriousStranger90/LogAnalyzerForWindows</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+    </PropertyGroup>
+</Project>

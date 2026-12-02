@@ -11,8 +11,8 @@ on:
 
 env:
     DOTNET_VERSION: '9.0.x'
-    SOLUTION_NAME: 'LogAnalyzerForWindows.sln'
-    PROJECT_PATH: 'LogAnalyzerForWindows/LogAnalyzerForWindows.csproj'
+    SOLUTION_NAME: 'LogAnalyzerForWindows.slnx'
+    PROJECT_PATH: 'src/LogAnalyzerForWindows/LogAnalyzerForWindows.csproj'
     ARTIFACT_NAME: 'AzioEventLogAnalyzer'
     EXE_NAME: 'AzioEventLogAnalyzer.exe'
 
@@ -117,7 +117,7 @@ jobs:
               uses: actions/upload-artifact@v4
               with:
                   name: Build-Artifacts-${{ matrix.configuration }}
-                  path: LogAnalyzerForWindows/bin/${{ matrix.configuration }}
+                  path: src/LogAnalyzerForWindows/bin/${{ matrix.configuration }}
                   retention-days: 7
 
     # ============================================
