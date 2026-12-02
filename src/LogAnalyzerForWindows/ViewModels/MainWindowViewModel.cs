@@ -777,6 +777,20 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
     private async Task ClearOldHistoryAsync()
     {
+        var totalCount = (await _logRepository.GetLogStatisticsAsync()).Values.Sum();
+        var confirmed = await _dialogService.ShowConfirmationDialogAsync(
+            "Clear all history",
+            $"Delete all {totalCount} log entries from every session in the database?{Environment.NewLine}{Environment.NewLine}" +
+            "This cannot be undone.",
+            "Delete All",
+            isDestructive: true);
+
+        if (!confirmed)
+        {
+            TextBlock = "Clearing history was cancelled.";
+            return;
+        }
+
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             TextBlock = "Clearing all history...";
@@ -1125,6 +1139,20 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         }
 
         var sessionToDelete = SelectedSession;
+
+        var sessionCount = (await _logRepository.GetLogStatisticsAsync(sessionToDelete)).Values.Sum();
+        var confirmed = await _dialogService.ShowConfirmationDialogAsync(
+            "Delete session",
+            $"Delete session '{sessionToDelete}' and its {sessionCount} log entries?{Environment.NewLine}{Environment.NewLine}" +
+            "This cannot be undone.",
+            "Delete",
+            isDestructive: true);
+
+        if (!confirmed)
+        {
+            TextBlock = "Deleting the session was cancelled.";
+            return;
+        }
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
