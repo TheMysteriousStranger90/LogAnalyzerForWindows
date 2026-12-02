@@ -216,7 +216,7 @@ internal sealed class SettingsViewModel : ViewModelBase
                 }
             };
 
-            await _settingsService.SaveSettingsAsync(settings).ConfigureAwait(false);
+            await _settingsService.SaveSettingsAsync(settings);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -253,14 +253,14 @@ internal sealed class SettingsViewModel : ViewModelBase
 
         try
         {
-            await SaveSettingsAsync().ConfigureAwait(false);
+            await SaveSettingsAsync();
 
             await _emailService.SendEmailAsync(
                 "Test Recipient",
                 TestEmail,
                 "AzioEventLog Analyzer - SMTP Test",
                 "This is a test email from AzioEventLog Analyzer for Windows. If you received this, your SMTP settings are configured correctly.",
-                string.Empty).ConfigureAwait(false);
+                string.Empty);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
                 StatusMessage = $"Test email sent successfully to {TestEmail}!");

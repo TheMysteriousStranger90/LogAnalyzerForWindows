@@ -7,14 +7,20 @@ namespace LogAnalyzerForWindows.Models;
 
 internal sealed class LogMonitor : ILogMonitor, IDisposable
 {
-    private Channel<IReadOnlyList<LogEntry>>? _logChannel;
-    private CancellationTokenSource? _cts;
-    private volatile bool _isMonitoring;
-    private bool _disposedValue;
-
     private const int PollingIntervalMs = 1000;
     private const int ErrorRetryDelayMs = 5000;
     private const int ChannelCapacity = 100;
+
+    private readonly Lock _sync = new();
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "Each session disposes its own CancellationTokenSource in RunSessionAsync once its loops have finished; " +
+                        "disposing it in Dispose could race with loops that still observe the token.")]
+    private CancellationTokenSource? _cts;
+    private volatile bool _isMonitoring;
+    private bool _disposed;
 
     public bool IsMonitoring => _isMonitoring;
 
@@ -26,9 +32,22 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
     {
         ArgumentNullException.ThrowIfNull(reader);
 
-        if (_isMonitoring) return;
+        CancellationTokenSource cts;
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
-        _logChannel = Channel.CreateBounded<IReadOnlyList<LogEntry>>(
+            // IsMonitoring stays true until both loops of the previous session have finished,
+            // so a new session never shares a channel or a token with the old one.
+            if (_isMonitoring) return;
+
+            cts = new CancellationTokenSource();
+            _cts = cts;
+            _isMonitoring = true;
+        }
+
+        // Each session owns its channel: a producer that is still finishing cannot complete the channel of the next session.
+        var channel = Channel.CreateBounded<IReadOnlyList<LogEntry>>(
             new BoundedChannelOptions(ChannelCapacity)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -36,20 +55,59 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
                 SingleWriter = true
             });
 
-        _cts?.Dispose();
-        _cts = new CancellationTokenSource();
-        _isMonitoring = true;
-
         MonitoringStarted?.Invoke(this, EventArgs.Empty);
 
-        _ = Task.Run(() => ProduceLogsAsync(reader, _cts.Token));
-        _ = Task.Run(() => ConsumeLogsAsync(_cts.Token));
+        _ = RunSessionAsync(reader, channel, cts);
     }
 
-    private async Task ProduceLogsAsync(ILogReader reader, CancellationToken cancellationToken)
+    public void StopMonitoring()
     {
-        if (_logChannel == null) return;
+        lock (_sync)
+        {
+            _cts?.Cancel();
+        }
+    }
 
+    private async Task RunSessionAsync(
+        ILogReader reader,
+        Channel<IReadOnlyList<LogEntry>> channel,
+        CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+
+        try
+        {
+            var producer = Task.Run(() => ProduceLogsAsync(reader, channel.Writer, token), CancellationToken.None);
+            var consumer = Task.Run(() => ConsumeLogsAsync(channel.Reader, token), CancellationToken.None);
+
+            await Task.WhenAll(producer, consumer).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Critical error in monitoring session: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(_cts, cts))
+                {
+                    _cts = null;
+                }
+
+                cts.Dispose();
+                _isMonitoring = false;
+            }
+
+            MonitoringStopped?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static async Task ProduceLogsAsync(
+        ILogReader reader,
+        ChannelWriter<IReadOnlyList<LogEntry>> writer,
+        CancellationToken cancellationToken)
+    {
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -60,16 +118,19 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
 
                     if (logs.Count > 0)
                     {
-                        await _logChannel.Writer.WriteAsync(logs, cancellationToken).ConfigureAwait(false);
+                        await writer.WriteAsync(logs, cancellationToken).ConfigureAwait(false);
                     }
+
+                    await Task.Delay(PollingIntervalMs, cancellationToken).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"Error reading logs: {ex.GetType().Name}: {ex.Message}");
+
                     try
                     {
                         await Task.Delay(ErrorRetryDelayMs, cancellationToken).ConfigureAwait(false);
@@ -79,34 +140,21 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
                         break;
                     }
                 }
-
-                try
-                {
-                    await Task.Delay(PollingIntervalMs, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
             }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Critical error in producer: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
-            _logChannel?.Writer.TryComplete();
+            writer.TryComplete();
         }
     }
 
-    private async Task ConsumeLogsAsync(CancellationToken cancellationToken)
+    private async Task ConsumeLogsAsync(
+        ChannelReader<IReadOnlyList<LogEntry>> reader,
+        CancellationToken cancellationToken)
     {
-        if (_logChannel == null) return;
-
         try
         {
-            await foreach (var logs in _logChannel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var logs in reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
                 try
                 {
@@ -118,51 +166,21 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Normal cancellation
-        }
-        catch (ChannelClosedException)
-        {
-            // Channel was closed
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Critical error in consumer: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            _isMonitoring = false;
-            MonitoringStopped?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    public void StopMonitoring()
-    {
-        if (_cts != null && !_cts.IsCancellationRequested)
-        {
-            _cts.Cancel();
-        }
-    }
-
-    private void Dispose(bool disposing)
-    {
-        if (!_disposedValue)
-        {
-            if (disposing)
-            {
-                StopMonitoring();
-                _cts?.Dispose();
-            }
-
-            _disposedValue = true;
         }
     }
 
     public void Dispose()
     {
-        Dispose(disposing: true);
-        GC.SuppressFinalize(this);
+        lock (_sync)
+        {
+            if (_disposed) return;
+
+            _disposed = true;
+            _cts?.Cancel();
+        }
     }
 }
 

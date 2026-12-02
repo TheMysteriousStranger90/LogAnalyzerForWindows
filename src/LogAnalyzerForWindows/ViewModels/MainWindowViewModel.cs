@@ -30,7 +30,6 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private readonly IDatabaseInitializer _databaseInitializer;
     private readonly FileSystemWatcher _folderWatcher;
     private readonly Func<ILogRepository, PaginationViewModel> _paginationViewModelFactory;
-    private readonly LogFormatter _formatter;
 
     private string _selectedLogLevel = string.Empty;
     private string _selectedLogSource = string.Empty;
@@ -38,12 +37,15 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private ICommand? _sendEmailCommand;
     private EventHandler<LogsChangedEventArgs>? _onLogsChangedHandler;
 
+    private const int MaxOutputLines = 5000;
+    private const int OutputBatchSize = 200;
+
     private readonly ConcurrentDictionary<LogEntry, byte> _processedLogs = new();
     private CancellationTokenSource? _processingCts;
+    private int _uniqueLogCount;
 
     private DashboardViewModel? _dashboardViewModel;
     private string _textBlock = string.Empty;
-    private string _outputText = string.Empty;
     private string _selectedFormat = "TXT";
     private bool _isLoading;
     private bool _canSave;
@@ -74,11 +76,11 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         set => SetProperty(ref _textBlock, value);
     }
 
-    public string OutputText
-    {
-        get => _outputText;
-        set => SetProperty(ref _outputText, value);
-    }
+    /// <summary>
+    /// Real-time monitoring output, newest last. Capped at <see cref="MaxOutputLines"/> so a long session
+    /// does not grow the UI without bound; every entry is still saved to the database and kept for export.
+    /// </summary>
+    public AvaloniaList<string> OutputLines { get; } = [];
 
     public string SelectedLogSource
     {
@@ -264,7 +266,6 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         _statisticsService = statisticsService ?? throw new ArgumentNullException(nameof(statisticsService));
         _paginationViewModelFactory = paginationViewModelFactory ??
                                       throw new ArgumentNullException(nameof(paginationViewModelFactory));
-        _formatter = new LogFormatter();
 
         _monitor.MonitoringStarted += OnMonitoringStateChanged;
         _monitor.MonitoringStopped += OnMonitoringStateChanged;
@@ -323,13 +324,13 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     {
         try
         {
-            await InitializeDatabaseAsync().ConfigureAwait(false);
-            await CheckDatabaseRecordsAsync().ConfigureAwait(false);
-            await LoadAvailableLogSourcesAsync().ConfigureAwait(false);
+            await InitializeDatabaseAsync();
+            await CheckDatabaseRecordsAsync();
+            await LoadAvailableLogSourcesAsync();
 
             DashboardViewModel = new DashboardViewModel(_statisticsService);
-            await DashboardViewModel.LoadSessionsAsync().ConfigureAwait(false);
-            await DashboardViewModel.LoadDashboardDataAsync().ConfigureAwait(false);
+            await DashboardViewModel.LoadSessionsAsync();
+            await DashboardViewModel.LoadDashboardDataAsync();
         }
         catch (Exception ex)
         {
@@ -378,7 +379,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     {
         try
         {
-            var sources = await WindowsEventLogReader.GetAvailableLogNamesAsync().ConfigureAwait(false);
+            var sources = await WindowsEventLogReader.GetAvailableLogNamesAsync();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -424,8 +425,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         try
         {
-            var levels = await WindowsEventLogReader.GetAvailableLevelsForLogAsync(SelectedLogSource)
-                .ConfigureAwait(false);
+            var levels = await WindowsEventLogReader.GetAvailableLevelsForLogAsync(SelectedLogSource);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -466,7 +466,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     {
         try
         {
-            await _databaseInitializer.InitializeAsync().ConfigureAwait(false);
+            await _databaseInitializer.InitializeAsync();
             Debug.WriteLine("Database initialized successfully");
         }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or IOException)
@@ -488,7 +488,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     {
         try
         {
-            var sessions = await _logRepository.GetSessionIdsAsync().ConfigureAwait(false);
+            var sessions = await _logRepository.GetSessionIdsAsync();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -524,7 +524,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     {
         try
         {
-            var stats = await _logRepository.GetLogStatisticsAsync().ConfigureAwait(false);
+            var stats = await _logRepository.GetLogStatisticsAsync();
             var totalCount = stats.Values.Sum();
             var hasRecords = totalCount > 0;
 
@@ -569,13 +569,15 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         IsLoading = true;
         TextBlock = "Starting monitoring...";
-        OutputText = string.Empty;
+        OutputLines.Clear();
         _processedLogs.Clear();
+        _uniqueLogCount = 0;
         UpdateCanSaveState();
 
         _processingCts?.Cancel();
         _processingCts?.Dispose();
         _processingCts = new CancellationTokenSource();
+        var processingToken = _processingCts.Token;
 
         _currentSessionId = $"Session_{DateTime.UtcNow:yyyyMMdd_HHmmss}_{SelectedLogSource}";
 
@@ -604,89 +606,96 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         var timeFilter = new TimeFilter(timeSpan);
 
-        _onLogsChangedHandler = async (sender, args) =>
-        {
-            if (_processingCts == null || _processingCts.IsCancellationRequested)
-                return;
+        // Captured per session: a late batch of a stopped session must not use the next session's settings.
+        var logSource = SelectedLogSource;
+        var logLevel = SelectedLogLevel;
+        var sessionId = _currentSessionId;
 
-            var relevantLogs = timeFilter.Filter(args.Logs);
-
-            var newUniqueLevelLogs = levelAnalyzer.FilterByLevel(relevantLogs)
-                .Where(log => _processedLogs.TryAdd(log, 0))
-                .OrderBy(log => log.Timestamp)
-                .ToList();
-
-            if (newUniqueLevelLogs.Count > 0)
-            {
-                _ = SaveLogsToDatabaseAsync(newUniqueLevelLogs);
-
-                const int uiBatchSize = 50;
-                for (int i = 0; i < newUniqueLevelLogs.Count; i += uiBatchSize)
-                {
-                    if (_processingCts.IsCancellationRequested)
-                        break;
-
-                    var batch = newUniqueLevelLogs.Skip(i).Take(uiBatchSize).ToList();
-                    var batchIndex = i;
-
-                    await Dispatcher.UIThread.InvokeAsync(() =>
-                    {
-                        UpdateCanSaveState();
-
-                        foreach (var log in batch)
-                        {
-                            var formattedLog = _formatter.Format(log);
-                            OutputText += formattedLog + Environment.NewLine;
-                        }
-
-                        var matchingCount = _processedLogs.Count(l =>
-                            string.Equals(l.Key.Level, SelectedLogLevel, StringComparison.OrdinalIgnoreCase));
-                        TextBlock =
-                            $"Monitoring {SelectedLogSource}... '{SelectedLogLevel}' logs: {matchingCount} " +
-                            $"(Processing batch {batchIndex / uiBatchSize + 1}/{(newUniqueLevelLogs.Count + uiBatchSize - 1) / uiBatchSize})";
-                    });
-
-                    try
-                    {
-                        await Task.Delay(10, _processingCts.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                }
-
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    var matchingCount = _processedLogs.Count(l =>
-                        string.Equals(l.Key.Level, SelectedLogLevel, StringComparison.OrdinalIgnoreCase));
-                    TextBlock =
-                        $"Monitoring {SelectedLogSource}... Unique '{SelectedLogLevel}' logs found: {matchingCount} (Session: {_currentSessionId})";
-                });
-            }
-        };
+        _onLogsChangedHandler = (_, args) =>
+            _ = ProcessNewLogsAsync(args.Logs, timeFilter, levelAnalyzer, logSource, logLevel, sessionId, processingToken);
 
         _monitor.LogsChanged += _onLogsChangedHandler;
         _monitor.Monitor(reader);
     }
 
-    private async Task SaveLogsToDatabaseAsync(List<LogEntry> logs)
+    /// <summary>
+    /// Runs on a thread-pool thread (raised by the log monitor). UI state is only touched through the dispatcher.
+    /// </summary>
+    private async Task ProcessNewLogsAsync(
+        IReadOnlyList<LogEntry> logs,
+        TimeFilter timeFilter,
+        LevelLogAnalyzer levelAnalyzer,
+        string logSource,
+        string logLevel,
+        string sessionId,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await _logRepository.SaveLogsAsync(logs, _currentSessionId).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested) return;
+
+            var newUniqueLevelLogs = levelAnalyzer.FilterByLevel(timeFilter.Filter(logs))
+                .Where(log => _processedLogs.TryAdd(log, 0))
+                .OrderBy(log => log.Timestamp)
+                .ToList();
+
+            if (newUniqueLevelLogs.Count == 0) return;
+
+            _ = SaveLogsToDatabaseAsync(newUniqueLevelLogs, sessionId);
+
+            foreach (var batch in newUniqueLevelLogs.Chunk(OutputBatchSize))
+            {
+                if (cancellationToken.IsCancellationRequested) return;
+
+                // Background priority keeps the window responsive while a large first read is appended.
+                await Dispatcher.UIThread.InvokeAsync(
+                    () => AppendToOutput(batch, logSource, logLevel, sessionId),
+                    DispatcherPriority.Background,
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Fire-and-forget boundary: an exception here would otherwise be unobserved.
+            Debug.WriteLine($"Error processing monitored logs: {ex}");
+        }
+    }
+
+    private void AppendToOutput(LogEntry[] batch, string logSource, string logLevel, string sessionId)
+    {
+        OutputLines.AddRange(batch.Select(log => log.ToString()));
+
+        var overflow = OutputLines.Count - MaxOutputLines;
+        if (overflow > 0)
+        {
+            OutputLines.RemoveRange(0, overflow);
+        }
+
+        _uniqueLogCount += batch.Length;
+        UpdateCanSaveState();
+
+        var shownNote = _uniqueLogCount > MaxOutputLines ? $", showing last {MaxOutputLines}" : string.Empty;
+        TextBlock =
+            $"Monitoring {logSource}... Unique '{logLevel}' logs found: {_uniqueLogCount}{shownNote} (Session: {sessionId})";
+    }
+
+    private async Task SaveLogsToDatabaseAsync(List<LogEntry> logs, string sessionId)
+    {
+        try
+        {
+            await _logRepository.SaveLogsAsync(logs, sessionId);
             Debug.WriteLine($"Bulk saved {logs.Count} logs to database");
 
-            _statisticsService.InvalidateCache(_currentSessionId);
+            _statisticsService.InvalidateCache(sessionId);
 
-            await CheckDatabaseRecordsAsync().ConfigureAwait(false);
+            await CheckDatabaseRecordsAsync();
 
             if (DashboardViewModel != null)
             {
-                await DashboardViewModel.LoadSessionsAsync().ConfigureAwait(false);
+                await DashboardViewModel.LoadSessionsAsync();
             }
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException)
         {
             Debug.WriteLine($"Error saving logs to database: {ex.Message}");
         }
@@ -706,7 +715,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         try
         {
-            var sessions = await _logRepository.GetSessionIdsAsync().ConfigureAwait(false);
+            var sessions = await _logRepository.GetSessionIdsAsync();
 
             if (sessions.Count == 0)
             {
@@ -719,7 +728,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
                 return;
             }
 
-            var stats = await _logRepository.GetLogStatisticsAsync().ConfigureAwait(false);
+            var stats = await _logRepository.GetLogStatisticsAsync();
             var statsText = string.Join(", ", stats.Select(kvp => $"{kvp.Key}: {kvp.Value}"));
             var totalCount = stats.Values.Sum();
 
@@ -732,7 +741,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
             if (PaginationViewModel != null)
             {
-                await PaginationViewModel.LoadLogsAsync().ConfigureAwait(false);
+                await PaginationViewModel.LoadLogsAsync();
             }
         }
         catch (InvalidOperationException ex)
@@ -769,7 +778,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         try
         {
-            var deletedCount = await _logRepository.ClearAllLogsAsync().ConfigureAwait(false);
+            var deletedCount = await _logRepository.ClearAllLogsAsync();
 
             _statisticsService.InvalidateCache();
 
@@ -778,21 +787,21 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
                 TextBlock = $"Deleted {deletedCount} log entries. Database cleared.";
             });
 
-            await CheckDatabaseRecordsAsync().ConfigureAwait(false);
+            await CheckDatabaseRecordsAsync();
 
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 if (UseDatabaseMode && PaginationViewModel != null)
                 {
-                    await PaginationViewModel.LoadLogsAsync().ConfigureAwait(false);
+                    await PaginationViewModel.LoadLogsAsync();
                 }
 
                 if (DashboardViewModel != null)
                 {
-                    await DashboardViewModel.LoadSessionsAsync().ConfigureAwait(false);
-                    await DashboardViewModel.LoadDashboardDataAsync().ConfigureAwait(false);
+                    await DashboardViewModel.LoadSessionsAsync();
+                    await DashboardViewModel.LoadDashboardDataAsync();
                 }
-            }).ConfigureAwait(false);
+            });
         }
         catch (InvalidOperationException ex)
         {
@@ -852,7 +861,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
             var filePath = await _exportService.ExportLogsAsync(
                 _processedLogs.Keys,
                 SelectedFormat
-            ).ConfigureAwait(false);
+            );
 
             await Dispatcher.UIThread.InvokeAsync(() =>
                 TextBlock = $"Logs saved to: {filePath}");
@@ -882,7 +891,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         await Task.Run(() =>
         {
             _fileSystemService.ArchiveLatestFolder(DefaultLogFolderPath, UpdateTextBlockOnUiThread);
-        }).ConfigureAwait(false);
+        });
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -919,7 +928,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
                 UserEmail,
                 "AzioEventLogAnalyzer - Logs",
                 $"Please find the latest log archive attached ({Path.GetFileName(latestZipFile)}).",
-                latestZipFile).ConfigureAwait(false);
+                latestZipFile);
 
             TextBlock = "Email sent successfully.";
         }
@@ -997,8 +1006,8 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
                 if (DashboardViewModel != null)
                 {
-                    await DashboardViewModel.LoadSessionsAsync().ConfigureAwait(false);
-                    await DashboardViewModel.LoadDashboardDataAsync().ConfigureAwait(false);
+                    await DashboardViewModel.LoadSessionsAsync();
+                    await DashboardViewModel.LoadDashboardDataAsync();
                 }
             }
         });
@@ -1015,7 +1024,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private async Task OpenSettingsAsync()
     {
         var settingsVm = new SettingsViewModel(_settingsService, _emailService);
-        await _dialogService.ShowSettingsDialogAsync(settingsVm).ConfigureAwait(false);
+        await _dialogService.ShowSettingsDialogAsync(settingsVm);
     }
 
     private async Task ExportSessionLogsAsync()
@@ -1035,7 +1044,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         try
         {
-            var allLogs = await LoadAllSessionLogsAsync(SelectedSession).ConfigureAwait(false);
+            var allLogs = await LoadAllSessionLogsAsync(SelectedSession);
 
             if (allLogs.Count == 0)
             {
@@ -1051,7 +1060,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
                 allLogs,
                 SelectedFormat,
                 SelectedSession
-            ).ConfigureAwait(false);
+            );
 
             await Dispatcher.UIThread.InvokeAsync(() =>
                 TextBlock = $"Exported {allLogs.Count} logs from session '{SelectedSession}' to: {filePath}");
@@ -1084,7 +1093,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
                 startDate: null,
                 endDate: null,
                 sessionId: sessionId
-            ).ConfigureAwait(false);
+            );
 
             allLogs.AddRange(logs);
             totalCount = count;
@@ -1123,7 +1132,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         try
         {
-            var deletedCount = await _logRepository.DeleteSessionAsync(sessionToDelete).ConfigureAwait(false);
+            var deletedCount = await _logRepository.DeleteSessionAsync(sessionToDelete);
 
             _statisticsService.InvalidateCache(sessionToDelete);
             _statisticsService.InvalidateCache();
@@ -1137,17 +1146,17 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
                 if (PaginationViewModel != null)
                 {
-                    await PaginationViewModel.LoadLogsAsync().ConfigureAwait(false);
+                    await PaginationViewModel.LoadLogsAsync();
                 }
 
                 if (DashboardViewModel != null)
                 {
-                    await DashboardViewModel.LoadSessionsAsync().ConfigureAwait(false);
-                    await DashboardViewModel.LoadDashboardDataAsync().ConfigureAwait(false);
+                    await DashboardViewModel.LoadSessionsAsync();
+                    await DashboardViewModel.LoadDashboardDataAsync();
                 }
             });
 
-            await CheckDatabaseRecordsAsync().ConfigureAwait(false);
+            await CheckDatabaseRecordsAsync();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -1181,7 +1190,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
             if (_processingCts != null)
             {
-                await _processingCts.CancelAsync().ConfigureAwait(false);
+                await _processingCts.CancelAsync();
                 _processingCts.Dispose();
             }
 
@@ -1202,7 +1211,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
             if (DashboardViewModel != null)
             {
-                await DashboardViewModel.DisposeAsync().ConfigureAwait(false);
+                await DashboardViewModel.DisposeAsync();
             }
         }
         catch (ObjectDisposedException ex)

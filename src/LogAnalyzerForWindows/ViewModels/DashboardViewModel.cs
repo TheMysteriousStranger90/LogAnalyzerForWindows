@@ -41,7 +41,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
         _statisticsService = statisticsService ?? throw new ArgumentNullException(nameof(statisticsService));
 
         RefreshCommand = new AsyncRelayCommand(
-            async () => await LoadDashboardDataAsync().ConfigureAwait(false),
+            async () => await LoadDashboardDataAsync(),
             () => !IsLoading);
 
         InitializeChartAxes();
@@ -223,7 +223,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
     {
         try
         {
-            var sessions = await _statisticsService.GetSessionsAsync().ConfigureAwait(false);
+            var sessions = await _statisticsService.GetSessionsAsync();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -250,7 +250,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
     {
         if (_loadingCts != null)
         {
-            await _loadingCts.CancelAsync().ConfigureAwait(false);
+            await _loadingCts.CancelAsync();
             _loadingCts.Dispose();
         }
 
@@ -269,7 +269,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
             var topSourcesTask = _statisticsService.GetTopSourcesAsync(10, sessionId, token);
             var topEventIdsTask = _statisticsService.GetTopEventIdsAsync(10, sessionId, token);
 
-            await Task.WhenAll(statsTask, timeSeriesTask, topSourcesTask, topEventIdsTask).ConfigureAwait(false);
+            await Task.WhenAll(statsTask, timeSeriesTask, topSourcesTask, topEventIdsTask);
 
             token.ThrowIfCancellationRequested();
 
@@ -481,7 +481,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
         {
             if (_loadingCts != null)
             {
-                await _loadingCts.CancelAsync().ConfigureAwait(false);
+                await _loadingCts.CancelAsync();
                 _loadingCts.Dispose();
                 _loadingCts = null;
             }
@@ -492,7 +492,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await DisposeAsyncCore().ConfigureAwait(false);
+        await DisposeAsyncCore();
         GC.SuppressFinalize(this);
     }
 }

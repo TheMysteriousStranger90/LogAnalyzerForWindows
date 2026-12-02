@@ -1,13 +1,17 @@
-﻿using System.Diagnostics;
+﻿using System.Data.Common;
+using System.Diagnostics;
 using System.Windows.Input;
 using Avalonia.Collections;
-using Avalonia.Threading;
 using LogAnalyzerForWindows.Commands;
 using LogAnalyzerForWindows.Database.Repositories;
 using LogAnalyzerForWindows.Models;
 
 namespace LogAnalyzerForWindows.ViewModels;
 
+/// <remarks>
+/// All members are used from the UI thread. Every user action starts exactly one load;
+/// a response that arrives after a newer load was started is discarded, so pages never appear out of order.
+/// </remarks>
 internal sealed class PaginationViewModel : ViewModelBase
 {
     private readonly ILogRepository _repository;
@@ -24,11 +28,13 @@ internal sealed class PaginationViewModel : ViewModelBase
     private int? _eventIdFilter;
     private string? _sourceFilter;
     private bool _isLoading;
+    private int _loadVersion;
+    private int _filterOptionsVersion;
 
-    public AvaloniaList<LogEntry> CurrentPageLogs { get; } = new();
-    public AvaloniaList<int> PageSizes { get; } = new() { 25, 50, 100, 200, 500 };
-    public AvaloniaList<string> AvailableSources { get; } = new();
-    public AvaloniaList<int> AvailableEventIds { get; } = new();
+    public AvaloniaList<LogEntry> CurrentPageLogs { get; } = [];
+    public AvaloniaList<int> PageSizes { get; } = [25, 50, 100, 200, 500];
+    public AvaloniaList<string> AvailableSources { get; } = [];
+    public AvaloniaList<int> AvailableEventIds { get; } = [];
 
     public int CurrentPage
     {
@@ -37,7 +43,7 @@ internal sealed class PaginationViewModel : ViewModelBase
         {
             if (SetProperty(ref _currentPage, value))
             {
-                _ = LoadLogsAsync().ConfigureAwait(false);
+                _ = LoadLogsAsync();
             }
         }
     }
@@ -55,8 +61,7 @@ internal sealed class PaginationViewModel : ViewModelBase
         {
             if (SetProperty(ref _pageSize, value))
             {
-                CurrentPage = 1;
-                _ = LoadLogsAsync().ConfigureAwait(false);
+                ReloadFromFirstPage();
             }
         }
     }
@@ -87,8 +92,7 @@ internal sealed class PaginationViewModel : ViewModelBase
             if (SetProperty(ref _eventIdFilter, value))
             {
                 OnPropertyChanged(nameof(HasActiveFilters));
-                CurrentPage = 1;
-                _ = LoadLogsAsync().ConfigureAwait(false);
+                ReloadFromFirstPage();
             }
         }
     }
@@ -101,8 +105,7 @@ internal sealed class PaginationViewModel : ViewModelBase
             if (SetProperty(ref _sourceFilter, value))
             {
                 OnPropertyChanged(nameof(HasActiveFilters));
-                CurrentPage = 1;
-                _ = LoadLogsAsync().ConfigureAwait(false);
+                ReloadFromFirstPage();
             }
         }
     }
@@ -137,14 +140,8 @@ internal sealed class PaginationViewModel : ViewModelBase
         NextPageCommand = new RelayCommand(() => CurrentPage++, () => CurrentPage < TotalPages);
         LastPageCommand = new RelayCommand(() => CurrentPage = TotalPages, () => CurrentPage < TotalPages);
         RefreshCommand = new AsyncRelayCommand(LoadLogsAsync);
-        SearchCommand = new RelayCommand(ExecuteSearch);
+        SearchCommand = new RelayCommand(ReloadFromFirstPage);
         ClearFiltersCommand = new RelayCommand(ClearAllFilters);
-    }
-
-    private void ExecuteSearch()
-    {
-        CurrentPage = 1;
-        _ = LoadLogsAsync().ConfigureAwait(false);
     }
 
     private void ClearAllFilters()
@@ -156,93 +153,99 @@ internal sealed class PaginationViewModel : ViewModelBase
 
         OnPropertiesChanged(nameof(SearchText), nameof(EventIdFilter), nameof(SourceFilter), nameof(HasActiveFilters));
 
-        CurrentPage = 1;
-        _ = LoadLogsAsync().ConfigureAwait(false);
+        ReloadFromFirstPage();
+    }
+
+    /// <summary>
+    /// Goes to page 1 and loads it once. Setting the backing field avoids the second load
+    /// that the <see cref="CurrentPage"/> setter would start.
+    /// </summary>
+    private void ReloadFromFirstPage()
+    {
+        if (_currentPage != 1)
+        {
+            _currentPage = 1;
+            OnPropertyChanged(nameof(CurrentPage));
+        }
+
+        _ = LoadLogsAsync();
     }
 
     public async Task LoadLogsAsync()
     {
+        var version = ++_loadVersion;
         IsLoading = true;
+
         try
         {
             var (logs, totalCount) = await _repository.GetLogsAsync(
-                CurrentPage,
-                PageSize,
+                _currentPage,
+                _pageSize,
                 _levelFilter,
                 _startDate,
                 _endDate,
                 _currentSessionId,
                 _searchText,
                 _eventIdFilter,
-                _sourceFilter).ConfigureAwait(false);
+                _sourceFilter);
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            if (version != _loadVersion)
             {
-                CurrentPageLogs.Clear();
-                foreach (var log in logs)
-                {
-                    CurrentPageLogs.Add(log);
-                }
-            });
+                return; // A newer load was started while this one was running.
+            }
+
+            CurrentPageLogs.Clear();
+            CurrentPageLogs.AddRange(logs);
 
             TotalRecords = totalCount;
-            TotalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)PageSize));
+            TotalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)_pageSize));
 
             OnPropertyChanged(nameof(PageInfo));
             UpdateCommandStates();
+
+            if (_currentPage > TotalPages)
+            {
+                // The data shrank (e.g. a session was deleted): show the last existing page instead of an empty one.
+                CurrentPage = TotalPages;
+            }
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Invalid operation while loading logs: {ex.Message}");
-        }
-        catch (IOException ex)
-        {
-            Debug.WriteLine($"IO error while loading logs: {ex.Message}");
-        }
-        catch (OperationCanceledException ex)
-        {
-            Debug.WriteLine($"Loading logs was cancelled: {ex.Message}");
+            Debug.WriteLine($"Error while loading logs: {ex.Message}");
         }
         finally
         {
-            IsLoading = false;
+            if (version == _loadVersion)
+            {
+                IsLoading = false;
+            }
         }
     }
 
     public async Task LoadFilterOptionsAsync()
     {
+        var version = ++_filterOptionsVersion;
+
         try
         {
-            var sources = await _repository.GetDistinctSourcesAsync(_currentSessionId).ConfigureAwait(false);
-            var eventIds = await _repository.GetDistinctEventIdsAsync(_currentSessionId).ConfigureAwait(false);
+            var sources = await _repository.GetDistinctSourcesAsync(_currentSessionId);
+            var eventIds = await _repository.GetDistinctEventIdsAsync(_currentSessionId);
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            if (version != _filterOptionsVersion)
             {
-                AvailableSources.Clear();
-                AvailableSources.Add(string.Empty);
-                foreach (var source in sources)
-                {
-                    AvailableSources.Add(source);
-                }
+                return;
+            }
 
-                AvailableEventIds.Clear();
-                foreach (var eventId in eventIds)
-                {
-                    AvailableEventIds.Add(eventId);
-                }
-            });
+            AvailableSources.Clear();
+            AvailableSources.Add(string.Empty);
+            AvailableSources.AddRange(sources);
+
+            AvailableEventIds.Clear();
+            AvailableEventIds.AddRange(eventIds);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Invalid operation while loading filter options: {ex.Message}");
-        }
-        catch (IOException ex)
-        {
-            Debug.WriteLine($"IO error while loading filter options: {ex.Message}");
-        }
-        catch (OperationCanceledException ex)
-        {
-            Debug.WriteLine($"Loading filter options was cancelled: {ex.Message}");
+            Debug.WriteLine($"Error while loading filter options: {ex.Message}");
         }
     }
 
@@ -252,10 +255,9 @@ internal sealed class PaginationViewModel : ViewModelBase
         _startDate = start;
         _endDate = end;
         _currentSessionId = sessionId;
-        CurrentPage = 1;
 
-        _ = LoadFilterOptionsAsync().ConfigureAwait(false);
-        _ = LoadLogsAsync().ConfigureAwait(false);
+        _ = LoadFilterOptionsAsync();
+        ReloadFromFirstPage();
     }
 
     private void UpdateCommandStates()

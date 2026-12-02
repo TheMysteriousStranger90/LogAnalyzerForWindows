@@ -1,49 +1,21 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using LogAnalyzerForWindows.ViewModels;
 
 namespace LogAnalyzerForWindows.Views;
 
-internal sealed partial class MainWindow : Window, IDisposable
+/// <remarks>
+/// The window does not dispose its view model on Closing: closing can be cancelled to minimize to the tray,
+/// and monitoring must keep running then. The view model is disposed with the service provider on application exit.
+/// </remarks>
+internal sealed partial class MainWindow : Window
 {
-    private bool _disposedValue;
-
     public MainWindow()
     {
         InitializeComponent();
-        Closing += MainWindow_Closing;
-    }
-
-    private void MainWindow_Closing(object? sender, WindowClosingEventArgs e)
-    {
-        Dispose();
     }
 
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
-    }
-
-    private void Dispose(bool disposing)
-    {
-        if (!_disposedValue)
-        {
-            if (disposing)
-            {
-                if (DataContext is MainWindowViewModel viewModel)
-                {
-                    viewModel.Dispose();
-                }
-                Closing -= MainWindow_Closing;
-            }
-
-            _disposedValue = true;
-        }
-    }
-
-    public void Dispose()
-    {
-        Dispose(disposing: true);
-        GC.SuppressFinalize(this);
     }
 }

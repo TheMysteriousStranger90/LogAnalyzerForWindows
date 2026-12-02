@@ -1,5 +1,4 @@
 ﻿using System.Windows.Input;
-using Avalonia.Threading;
 
 namespace LogAnalyzerForWindows.Commands;
 
@@ -28,12 +27,14 @@ internal sealed class AsyncRelayCommand : ICommand
 
         try
         {
-            await _execute().ConfigureAwait(false);
+            // No ConfigureAwait(false): commands are executed from the UI thread and the continuation
+            // (and everything the command body sets after its awaits) must stay on it.
+            await _execute();
         }
         finally
         {
             _isExecuting = false;
-            await Dispatcher.UIThread.InvokeAsync(OnCanExecuteChanged);
+            OnCanExecuteChanged();
         }
     }
 
@@ -70,12 +71,12 @@ internal sealed class AsyncRelayCommand<T> : ICommand
 
         try
         {
-            await _execute(parameter is T t ? t : default).ConfigureAwait(false);
+            await _execute(parameter is T t ? t : default);
         }
         finally
         {
             _isExecuting = false;
-            await Dispatcher.UIThread.InvokeAsync(OnCanExecuteChanged);
+            OnCanExecuteChanged();
         }
     }
 

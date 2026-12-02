@@ -86,6 +86,7 @@ internal sealed class App : Application
             }
 
             desktop.ShutdownRequested += OnShutdownRequested;
+            desktop.Exit += OnExit;
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -123,10 +124,20 @@ internal sealed class App : Application
     private void OnShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
     {
         _isShuttingDown = true;
+    }
+
+    /// <summary>
+    /// Exit is raised for every way the application ends (last window closed, tray Exit, OS shutdown),
+    /// unlike ShutdownRequested. Disposing the provider disposes the view models and stops monitoring.
+    /// </summary>
+    private void OnExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
+    {
+        _isShuttingDown = true;
 
         if (_serviceProvider is IDisposable disposable)
         {
             disposable.Dispose();
+            _serviceProvider = null;
         }
     }
 }
