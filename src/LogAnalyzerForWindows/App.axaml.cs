@@ -99,6 +99,7 @@ internal sealed class App : Application
             options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         });
 
+        services.AddSingleton<IDatabaseInitializer, DatabaseInitializer>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<ILogRepository, LogRepository>();
         services.AddSingleton<ILogStatisticsService, LogStatisticsService>();

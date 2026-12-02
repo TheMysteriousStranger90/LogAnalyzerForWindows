@@ -27,6 +27,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private readonly ILogMonitor _monitor;
     private readonly ILogRepository _logRepository;
     private readonly ILogStatisticsService _statisticsService;
+    private readonly IDatabaseInitializer _databaseInitializer;
     private readonly FileSystemWatcher _folderWatcher;
     private readonly Func<ILogRepository, PaginationViewModel> _paginationViewModelFactory;
     private readonly LogFormatter _formatter;
@@ -249,8 +250,10 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         IDialogService dialogService,
         ILogStatisticsService statisticsService,
         ILogExportService exportService,
+        IDatabaseInitializer databaseInitializer,
         Func<ILogRepository, PaginationViewModel> paginationViewModelFactory)
     {
+        _databaseInitializer = databaseInitializer ?? throw new ArgumentNullException(nameof(databaseInitializer));
         _emailService = emailService ?? throw new ArgumentNullException(nameof(emailService));
         _fileSystemService = fileSystemService ?? throw new ArgumentNullException(nameof(fileSystemService));
         _monitor = monitor ?? throw new ArgumentNullException(nameof(monitor));
@@ -459,21 +462,18 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         }
     }
 
-    private static async Task InitializeDatabaseAsync()
+    private async Task InitializeDatabaseAsync()
     {
         try
         {
-            using var context = new LogAnalyzerDbContext();
-            await context.Database.EnsureCreatedAsync().ConfigureAwait(false);
+            await _databaseInitializer.InitializeAsync().ConfigureAwait(false);
             Debug.WriteLine("Database initialized successfully");
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or IOException)
         {
-            Debug.WriteLine($"Database initialization error: {ex.Message}");
-        }
-        catch (IOException ex)
-        {
-            Debug.WriteLine($"IO error during database initialization: {ex.Message}");
+            Debug.WriteLine($"Database initialization error: {ex}");
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                TextBlock = $"Database initialization failed: {ex.Message}");
         }
     }
 

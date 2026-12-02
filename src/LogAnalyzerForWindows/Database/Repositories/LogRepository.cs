@@ -193,50 +193,47 @@ internal sealed class LogRepository : ILogRepository
             if (endDate.HasValue)
                 query = query.Where(l => l.Timestamp <= endDate.Value);
 
-            var levelCountsTask = query
+            // A DbContext does not support concurrent operations: the queries run one after another.
+            var levelCounts = await query
                 .GroupBy(l => l.Level ?? "Unknown")
                 .Select(g => new { Level = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.Level, x => x.Count, cancellationToken);
+                .ToDictionaryAsync(x => x.Level, x => x.Count, cancellationToken)
+                .ConfigureAwait(false);
 
-            var logsBySourceTask = query
+            var logsBySource = await query
                 .Where(l => l.Source != null)
                 .GroupBy(l => l.Source!)
                 .Select(g => new { Source = g.Key, Count = g.Count() })
                 .OrderByDescending(x => x.Count)
                 .Take(15)
-                .ToDictionaryAsync(x => x.Source, x => x.Count, cancellationToken);
+                .ToDictionaryAsync(x => x.Source, x => x.Count, cancellationToken)
+                .ConfigureAwait(false);
 
-            var topEventIdsTask = query
+            var topEventIds = await query
                 .Where(l => l.EventId.HasValue)
                 .GroupBy(l => l.EventId!.Value)
                 .Select(g => new { EventId = g.Key, Count = g.Count() })
                 .OrderByDescending(x => x.Count)
                 .Take(10)
-                .ToDictionaryAsync(x => x.EventId, x => x.Count, cancellationToken);
+                .ToDictionaryAsync(x => x.EventId, x => x.Count, cancellationToken)
+                .ConfigureAwait(false);
 
-            var logsByHourTask = query
+            var logsByHourRaw = await query
                 .Where(l => l.Timestamp.HasValue)
                 .GroupBy(l => new
                     { l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day, l.Timestamp.Value.Hour })
                 .Select(g => new { Date = g.Key, Count = g.Count() })
                 .OrderBy(x => x.Date.Year).ThenBy(x => x.Date.Month).ThenBy(x => x.Date.Day).ThenBy(x => x.Date.Hour)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
 
-            var logsByDayTask = query
+            var logsByDayRaw = await query
                 .Where(l => l.Timestamp.HasValue)
                 .GroupBy(l => new { l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day })
                 .Select(g => new { Date = g.Key, Count = g.Count() })
                 .OrderBy(x => x.Date.Year).ThenBy(x => x.Date.Month).ThenBy(x => x.Date.Day)
-                .ToListAsync(cancellationToken);
-
-            await Task.WhenAll(levelCountsTask, logsBySourceTask, topEventIdsTask, logsByHourTask, logsByDayTask)
+                .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-
-            var levelCounts = await levelCountsTask;
-            var logsBySource = await logsBySourceTask;
-            var topEventIds = await topEventIdsTask;
-            var logsByHourRaw = await logsByHourTask;
-            var logsByDayRaw = await logsByDayTask;
 
             var logsByHour = logsByHourRaw.ToDictionary(
                 x => new DateTime(x.Date.Year, x.Date.Month, x.Date.Day, x.Date.Hour, 0, 0),
@@ -431,8 +428,9 @@ internal sealed class LogRepository : ILogRepository
 
         if (!string.IsNullOrWhiteSpace(searchText))
         {
-            var searchPattern = $"%{searchText}%";
-            query = query.Where(e => e.Message != null && EF.Functions.Like(e.Message, searchPattern));
+            var searchPattern = $"%{EscapeLikePattern(searchText)}%";
+            query = query.Where(e =>
+                e.Message != null && EF.Functions.Like(e.Message, searchPattern, LikeEscapeCharacter));
         }
 
         if (eventIdFilter.HasValue)
@@ -443,6 +441,17 @@ internal sealed class LogRepository : ILogRepository
 
         return query;
     }
+
+    private const string LikeEscapeCharacter = "\\";
+
+    /// <summary>
+    /// Escapes LIKE wildcards so user input is matched literally: a search for "100%" must not match everything.
+    /// </summary>
+    internal static string EscapeLikePattern(string value) =>
+        value
+            .Replace(LikeEscapeCharacter, LikeEscapeCharacter + LikeEscapeCharacter, StringComparison.Ordinal)
+            .Replace("%", LikeEscapeCharacter + "%", StringComparison.Ordinal)
+            .Replace("_", LikeEscapeCharacter + "_", StringComparison.Ordinal);
 
     public async Task<int> DeleteSessionAsync(string sessionId)
     {
