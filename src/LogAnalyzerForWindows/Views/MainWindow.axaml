@@ -39,6 +39,17 @@
                         <Button Content="Clear All History" Command="{Binding History.ClearHistoryCommand}">
                             <ToolTip.Tip>Delete all logs from database</ToolTip.Tip>
                         </Button>
+                        <Button Content="Import .evtx..."
+                                Command="{Binding History.ImportEvtxCommand}"
+                                IsVisible="{Binding UseDatabaseMode}">
+                            <ToolTip.Tip>Import an exported event log file (for example, from another computer) into a new session</ToolTip.Tip>
+                        </Button>
+                        <TextBlock Text="{Binding History.ImportProgressText}"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding History.ImportEvtxCommand.IsRunning}" />
+                        <Button Content="Cancel import"
+                                Command="{Binding History.ImportEvtxCancelCommand}"
+                                IsVisible="{Binding History.ImportEvtxCommand.IsRunning}" />
                     </StackPanel>
 
                     <Grid Grid.Row="1" ColumnDefinitions="Auto, *">

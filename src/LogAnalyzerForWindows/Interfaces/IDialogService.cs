@@ -19,6 +19,12 @@ internal interface IDialogService
     /// or when no window is available to ask.
     /// </returns>
     /// <summary>
+    /// Asks the user to choose an exported event log file (.evtx).
+    /// </summary>
+    /// <returns>The local path, or <see langword="null"/> when cancelled or no window is available.</returns>
+    Task<string?> PickEvtxFileAsync();
+
+    /// <summary>
     /// Asks the user for a line of text.
     /// </summary>
     /// <returns>The trimmed text; <see langword="null"/> when cancelled, empty, or when no window is available.</returns>

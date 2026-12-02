@@ -138,6 +138,7 @@ internal sealed partial class App : Application
         services.AddSingleton<ILogRepository, LogRepository>();
         services.AddSingleton<ILogStatisticsService, LogStatisticsService>();
         services.AddSingleton<IDatabaseMaintenanceService, DatabaseMaintenanceService>();
+        services.AddSingleton<IEvtxImportService, EvtxImportService>();
         services.AddSingleton<ILogMonitor, LogMonitor>();
         services.AddSingleton<ITrayIconService, TrayIconService>();
         services.AddSingleton<ILogExportService, LogExportService>();

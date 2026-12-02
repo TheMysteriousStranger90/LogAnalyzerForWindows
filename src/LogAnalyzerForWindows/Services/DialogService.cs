@@ -1,5 +1,6 @@
 ﻿using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform.Storage;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.ViewModels;
 using LogAnalyzerForWindows.Views;
@@ -36,6 +37,23 @@ internal sealed class DialogService : IDialogService
 
         var dialog = new ConfirmationDialog(title, message, confirmButtonText, isDestructive);
         return await dialog.ShowDialog<bool>(owner);
+    }
+
+    public async Task<string?> PickEvtxFileAsync()
+    {
+        if (GetMainWindow() is not { } owner)
+        {
+            return null;
+        }
+
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import an event log file",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Event log files (*.evtx)") { Patterns = ["*.evtx"] }]
+        });
+
+        return files is [var file] ? file.TryGetLocalPath() : null;
     }
 
     public async Task<string?> ShowTextInputDialogAsync(string title, string prompt, string? initialText = null)

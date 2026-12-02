@@ -13,6 +13,7 @@ namespace LogAnalyzerForWindows.Tests.ViewModels;
 public sealed class HistoryViewModelTests : IAsyncLifetime
 {
     private readonly FakeDialogService _dialogs = new();
+    private readonly FakeEvtxImportService _import = new();
     private readonly WeakReferenceMessenger _messenger = new();
     private readonly TempDirectory _exportRoot = new();
     private readonly TempDirectory _settingsFolder = new();
@@ -38,6 +39,7 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
             new LogExportService(new FakeTimeProvider(), _exportRoot.Path),
             _dialogs,
             _settings,
+            _import,
             _messenger,
             status,
             new PaginationViewModel(_repository, NullLogger<PaginationViewModel>.Instance),
@@ -218,6 +220,57 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
         // Assert
         Assert.Empty(viewModel.SavedFilters);
         Assert.Empty(CreateSettings().GetSettings().SavedFilters);
+    }
+
+    [Fact]
+    public async Task ImportEvtxCommand_FileChosen_ShowsTheImportedSession()
+    {
+        // Arrange: the fake import "stores" into the existing Session_B.
+        _dialogs.PickedFile = @"C:\logs\server.evtx";
+        _import.Result = new EvtxImportResult("Session_B", 2);
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.IsActive = true;
+        await WaitUntilAsync(() => viewModel.AvailableSessions.Count == 3);
+
+        // Act
+        await viewModel.ImportEvtxCommand.ExecuteAsync(null);
+
+        // Assert
+        Assert.Equal(@"C:\logs\server.evtx", _import.ImportedPath);
+        Assert.Equal(SessionFilterOption.ForSession("Session_B"), viewModel.SelectedSession);
+        Assert.Equal(string.Empty, viewModel.ImportProgressText);
+    }
+
+    [Fact]
+    public async Task ImportEvtxCommand_PickerCancelled_ImportsNothing()
+    {
+        // Arrange
+        _dialogs.PickedFile = null;
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.IsActive = true;
+
+        // Act
+        await viewModel.ImportEvtxCommand.ExecuteAsync(null);
+
+        // Assert
+        Assert.Null(_import.ImportedPath);
+    }
+
+    [Fact]
+    public async Task ImportEvtxCommand_InvalidFile_KeepsTheSelectionAndExplains()
+    {
+        // Arrange
+        _dialogs.PickedFile = @"C:\logs\broken.evtx";
+        _import.Error = new System.Diagnostics.Eventing.Reader.EventLogInvalidDataException("The data is invalid.");
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.IsActive = true;
+        await WaitUntilAsync(() => viewModel.AvailableSessions.Count == 3);
+
+        // Act
+        await viewModel.ImportEvtxCommand.ExecuteAsync(null);
+
+        // Assert
+        Assert.NotEqual(SessionFilterOption.ForSession("Session_B"), viewModel.SelectedSession);
     }
 
     // The selection starts the load without awaiting it (a property setter).

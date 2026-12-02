@@ -1,5 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Data.Common;
+using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -22,6 +24,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     private readonly ILogExportService _exportService;
     private readonly IDialogService _dialogService;
     private readonly ISettingsService _settingsService;
+    private readonly IEvtxImportService _importService;
     private readonly IMessenger _messenger;
     private readonly StatusViewModel _status;
     private readonly ILogger _logger;
@@ -32,6 +35,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         ILogExportService exportService,
         IDialogService dialogService,
         ISettingsService settingsService,
+        IEvtxImportService importService,
         IMessenger messenger,
         StatusViewModel status,
         PaginationViewModel pagination,
@@ -45,6 +49,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         _exportService = exportService;
         _dialogService = dialogService;
         _settingsService = settingsService;
+        _importService = importService;
         _messenger = messenger;
         _status = status;
         Pagination = pagination;
@@ -218,8 +223,64 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     /// Set by the main window while the database view is shown.
     /// </summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ClearHistoryCommand), nameof(ExportSessionCommand), nameof(DeleteSessionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ClearHistoryCommand), nameof(ExportSessionCommand), nameof(DeleteSessionCommand),
+        nameof(ImportEvtxCommand))]
     public partial bool IsActive { get; set; }
+
+    /// <summary>Progress of the running import, e.g. "Imported 12,000 events...".</summary>
+    [ObservableProperty]
+    public partial string ImportProgressText { get; private set; } = string.Empty;
+
+    private bool CanImportEvtx() => IsActive;
+
+    /// <summary>
+    /// Imports an exported event log file (.evtx) into a new session and shows it.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanImportEvtx), IncludeCancelCommand = true)]
+    private async Task ImportEvtxAsync(CancellationToken cancellationToken)
+    {
+        var path = await _dialogService.PickEvtxFileAsync();
+        if (path is null)
+        {
+            return;
+        }
+
+        var fileName = Path.GetFileName(path);
+        ImportProgressText = $"Reading {fileName}...";
+        var progress = new Progress<int>(count =>
+            ImportProgressText = string.Format(CultureInfo.CurrentCulture, "Imported {0:N0} events...", count));
+
+        try
+        {
+            var result = await _importService.ImportAsync(path, progress, cancellationToken);
+            if (result.Count == 0)
+            {
+                _status.Message = $"{fileName} contains no events.";
+                return;
+            }
+
+            _messenger.Send(new LogsSavedMessage(result.SessionId));
+            await LoadSessionsAsync();
+            SelectedSession = SessionFilterOption.ForSession(result.SessionId);
+            await RefreshRecordsStateAsync();
+
+            _status.Message = $"Imported {result.Count} events from {fileName} into session '{result.SessionId}'.";
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Message = "Import cancelled; nothing was kept.";
+        }
+        catch (Exception ex) when (ex is EventLogException or IOException or UnauthorizedAccessException or DbException
+                                       or InvalidOperationException)
+        {
+            LogOperationFailed(_logger, "importing an event log file", ex);
+            _status.Message = $"Import of {fileName} failed: {ex.Message}";
+        }
+        finally
+        {
+            ImportProgressText = string.Empty;
+        }
+    }
 
     private bool IsSpecificSessionSelected => SelectedSession is { IsAllSessions: false };
 

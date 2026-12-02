@@ -10,10 +10,23 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
     /// <summary>For all sessions, a kind of event first recorded within this period is new.</summary>
     internal static readonly TimeSpan NewEventTypeWindow = TimeSpan.FromHours(24);
 
-    public async Task<int> SaveLogsAsync(
+    public Task<int> SaveLogsAsync(
         IEnumerable<LogEntry> logs,
         string sessionId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(logs, sessionId, recordSeenEventTypes: true, cancellationToken);
+
+    public Task<int> SaveImportedLogsAsync(
+        IEnumerable<LogEntry> logs,
+        string sessionId,
+        CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(logs, sessionId, recordSeenEventTypes: false, cancellationToken);
+
+    private async Task<int> SaveCoreAsync(
+        IEnumerable<LogEntry> logs,
+        string sessionId,
+        bool recordSeenEventTypes,
+        CancellationToken cancellationToken)
     {
         var createdAt = timeProvider.GetUtcNow().UtcDateTime;
         var entities = logs.Select(log => new LogEntryEntity
@@ -47,7 +60,11 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
             {
                 context.LogEntries.AddRange(entities);
                 await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                await RecordSeenEventTypesAsync(context, entities, cancellationToken).ConfigureAwait(false);
+                if (recordSeenEventTypes)
+                {
+                    await RecordSeenEventTypesAsync(context, entities, cancellationToken).ConfigureAwait(false);
+                }
+
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }

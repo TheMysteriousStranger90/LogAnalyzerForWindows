@@ -116,7 +116,7 @@ internal sealed partial class WindowsEventLogSource : ILogReader
             var endOfHistory = false;
             while (!endOfHistory)
             {
-                var (batch, bookmark, isEnd) = await Task.Run(() => ReadBatch(reader, HistoryBatchSize), cancellationToken)
+                var (batch, bookmark, isEnd) = await Task.Run(() => ReadBatch(reader, HistoryBatchSize, _logger), cancellationToken)
                     .ConfigureAwait(false);
 
                 // EventLogReader throws InvalidOperationException if ReadEvent is called again after it returned null.
@@ -153,7 +153,7 @@ internal sealed partial class WindowsEventLogSource : ILogReader
             using var record = e.EventRecord;
             if (record is not null)
             {
-                liveEntries.Writer.TryWrite(ToLogEntry(record));
+                liveEntries.Writer.TryWrite(ToLogEntry(record, _logger));
             }
         };
 
@@ -180,9 +180,44 @@ internal sealed partial class WindowsEventLogSource : ILogReader
         }
     }
 
-    private (List<LogEntry> Batch, EventBookmark? LastBookmark, bool IsEnd) ReadBatch(
+    /// <summary>
+    /// Every event of an exported log file (.evtx), oldest first, in batches. All levels; no live subscription.
+    /// </summary>
+    /// <remarks>
+    /// Events from another computer often have no message resources installed here: their message is built from
+    /// the event data. Throws <see cref="EventLogException"/> when the file is not a valid event log file.
+    /// </remarks>
+    public static async IAsyncEnumerable<IReadOnlyList<LogEntry>> ReadFileAsync(
+        string path,
+        int batchSize,
+        ILogger logger,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        var query = new EventLogQuery(path, PathType.FilePath, "*");
+        using var reader = await Task.Run(() => new EventLogReader(query), cancellationToken).ConfigureAwait(false);
+
+        var isEnd = false;
+        while (!isEnd)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            (var batch, _, isEnd) = await Task.Run(() => ReadBatch(reader, batchSize, logger), cancellationToken)
+                .ConfigureAwait(false);
+
+            if (batch.Count > 0)
+            {
+                yield return batch;
+            }
+        }
+    }
+
+    private static (List<LogEntry> Batch, EventBookmark? LastBookmark, bool IsEnd) ReadBatch(
         EventLogReader reader,
-        int maxCount)
+        int maxCount,
+        ILogger logger)
     {
         var batch = new List<LogEntry>(maxCount);
         EventBookmark? lastBookmark = null;
@@ -195,20 +230,20 @@ internal sealed partial class WindowsEventLogSource : ILogReader
                 return (batch, lastBookmark, true);
             }
 
-            batch.Add(ToLogEntry(record));
+            batch.Add(ToLogEntry(record, logger));
             lastBookmark = record.Bookmark;
         }
 
         return (batch, lastBookmark, false);
     }
 
-    private LogEntry ToLogEntry(EventRecord record)
+    private static LogEntry ToLogEntry(EventRecord record, ILogger logger)
     {
-        var xml = GetXml(record);
+        var xml = GetXml(record, logger);
         var fields = EventRecordMapper.ParseEventData(xml);
 
         // Without the provider's message resources the fields are the only readable content.
-        var message = FormatMessage(record) ?? EventRecordMapper.BuildFallbackMessage(fields);
+        var message = FormatMessage(record, logger) ?? EventRecordMapper.BuildFallbackMessage(fields);
 
         return new LogEntry
         {
@@ -226,7 +261,7 @@ internal sealed partial class WindowsEventLogSource : ILogReader
         };
     }
 
-    private string? GetXml(EventRecord record)
+    private static string? GetXml(EventRecord record, ILogger logger)
     {
         try
         {
@@ -234,7 +269,7 @@ internal sealed partial class WindowsEventLogSource : ILogReader
         }
         catch (EventLogException ex)
         {
-            LogCannotReadEventXml(_logger, record.Id, record.ProviderName, ex);
+            LogCannotReadEventXml(logger, record.Id, record.ProviderName, ex);
             return null;
         }
     }
@@ -286,7 +321,7 @@ internal sealed partial class WindowsEventLogSource : ILogReader
         _ => throw new ArgumentException($"Unsupported level: '{level}'.", nameof(level))
     };
 
-    private string? FormatMessage(EventRecord record)
+    private static string? FormatMessage(EventRecord record, ILogger logger)
     {
         try
         {
@@ -295,7 +330,7 @@ internal sealed partial class WindowsEventLogSource : ILogReader
         catch (EventLogException ex)
         {
             // The provider's message resources are missing (e.g. the application was uninstalled).
-            LogCannotFormatEvent(_logger, record.Id, record.ProviderName, ex);
+            LogCannotFormatEvent(logger, record.Id, record.ProviderName, ex);
             return null;
         }
     }

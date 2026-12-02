@@ -11,6 +11,12 @@ internal interface ILogRepository
     Task<int> SaveLogsAsync(IEnumerable<LogEntry> logs, string sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Stores entries read from a file (possibly from another computer): like <see cref="SaveLogsAsync"/>, but they do
+    /// not count as seen on this computer, so they never make a kind of event "not new" here.
+    /// </summary>
+    Task<int> SaveImportedLogsAsync(IEnumerable<LogEntry> logs, string sessionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// One page of entries, newest first.
     /// </summary>
     Task<(List<LogEntry> Logs, int TotalCount)> GetLogsAsync(

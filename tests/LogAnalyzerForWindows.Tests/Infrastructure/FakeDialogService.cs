@@ -14,6 +14,11 @@ internal sealed class FakeDialogService : IDialogService
 
     public string? TextAnswer { get; set; }
 
+    /// <summary>The file "chosen" in the file picker; null = cancelled.</summary>
+    public string? PickedFile { get; set; }
+
+    public Task<string?> PickEvtxFileAsync() => Task.FromResult(PickedFile);
+
     public Task<string?> ShowTextInputDialogAsync(string title, string prompt, string? initialText = null) =>
         Task.FromResult(TextAnswer);
 
