@@ -8,10 +8,8 @@ using Avalonia.Threading;
 using LogAnalyzerForWindows.Commands;
 using LogAnalyzerForWindows.Database;
 using LogAnalyzerForWindows.Database.Repositories;
-using LogAnalyzerForWindows.Filter;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
-using LogAnalyzerForWindows.Models.Analyzer;
 using LogAnalyzerForWindows.Models.Reader;
 
 namespace LogAnalyzerForWindows.ViewModels;
@@ -39,7 +37,13 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private const int MaxOutputLines = 5000;
     private const int OutputBatchSize = 200;
 
-    private readonly ConcurrentDictionary<LogEntry, byte> _processedLogs = new();
+    // Record ids seen in the current session: the subscription and the history read can overlap.
+    private readonly ConcurrentDictionary<long, byte> _seenRecordIds = new();
+
+    // Database writes of the monitor run one after another, in the order the batches arrived.
+    private readonly Lock _saveChainLock = new();
+    private Task _saveChain = Task.CompletedTask;
+    private string? _lastMonitoringError;
     private CancellationTokenSource? _processingCts;
     private int _uniqueLogCount;
 
@@ -88,7 +92,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         {
             if (SetProperty(ref _selectedLogSource, value))
             {
-                _ = LoadAvailableLevelsForSourceAsync();
+                LoadAvailableLevelsForSource();
                 (StartCommand as RelayCommand)?.OnCanExecuteChanged();
             }
         }
@@ -276,6 +280,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         _monitor.MonitoringStarted += OnMonitoringStateChanged;
         _monitor.MonitoringStopped += OnMonitoringStateChanged;
+        _monitor.MonitoringFailed += OnMonitoringFailed;
 
         OpenSettingsCommand = new AsyncRelayCommand(OpenSettingsAsync);
         StartCommand = new RelayCommand(StartMonitoring, CanStartMonitoring);
@@ -380,7 +385,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     {
         try
         {
-            var sources = await WindowsEventLogReader.GetAvailableLogNamesAsync();
+            var sources = await WindowsEventLogSource.GetLogNamesAsync();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -411,56 +416,23 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     }
 
     [SupportedOSPlatform("windows")]
-    private async Task LoadAvailableLevelsForSourceAsync()
+    private void LoadAvailableLevelsForSource()
     {
         if (string.IsNullOrEmpty(SelectedLogSource))
         {
             return;
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            TextBlock = $"Loading available levels for {SelectedLogSource}...";
-            IsLoading = true;
-        });
+        var previousSelection = SelectedLogLevel;
 
-        try
-        {
-            var levels = await WindowsEventLogReader.GetAvailableLevelsForLogAsync(SelectedLogSource);
+        LogLevels.Clear();
+        LogLevels.AddRange(WindowsEventLogSource.GetLevelsForLog(SelectedLogSource));
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                var previousSelection = SelectedLogLevel;
+        SelectedLogLevel = !string.IsNullOrEmpty(previousSelection) && LogLevels.Contains(previousSelection)
+            ? previousSelection
+            : LogLevels[0];
 
-                LogLevels.Clear();
-                foreach (var level in levels)
-                {
-                    LogLevels.Add(level);
-                }
-
-                if (!string.IsNullOrEmpty(previousSelection) && LogLevels.Contains(previousSelection))
-                {
-                    SelectedLogLevel = previousSelection;
-                }
-                else if (LogLevels.Count > 0)
-                {
-                    SelectedLogLevel = LogLevels[0];
-                }
-
-                TextBlock = $"Available levels loaded for {SelectedLogSource}";
-                IsLoading = false;
-            });
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException)
-        {
-            Debug.WriteLine($"Error loading levels for {SelectedLogSource}: {ex.Message}");
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                TextBlock = $"Error loading levels: {ex.Message}";
-                IsLoading = false;
-            });
-        }
+        TextBlock = $"Available levels loaded for {SelectedLogSource}";
     }
 
     private async Task InitializeDatabaseAsync()
@@ -550,7 +522,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
     private void UpdateCanSaveState()
     {
-        CanSave = !_processedLogs.IsEmpty && !string.IsNullOrEmpty(SelectedFormat);
+        CanSave = _uniqueLogCount > 0 && !string.IsNullOrEmpty(SelectedFormat);
         (SaveCommand as AsyncRelayCommand)?.OnCanExecuteChanged();
     }
 
@@ -574,11 +546,27 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
             return;
         }
 
+        var period = SelectedTime switch
+        {
+            "Last hour" => TimeSpan.FromHours(1),
+            "Last 24 hours" => TimeSpan.FromDays(1),
+            "Last 3 days" => TimeSpan.FromDays(3),
+            "Last 7 days" => TimeSpan.FromDays(7),
+            _ => TimeSpan.Zero
+        };
+
+        if (period == TimeSpan.Zero)
+        {
+            TextBlock = $"Error: Unknown time interval '{SelectedTime}'.";
+            return;
+        }
+
         IsLoading = true;
         TextBlock = "Starting monitoring...";
         OutputLines.Clear();
-        _processedLogs.Clear();
+        _seenRecordIds.Clear();
         _uniqueLogCount = 0;
+        _lastMonitoringError = null;
         UpdateCanSaveState();
 
         _processingCts?.Cancel();
@@ -588,30 +576,8 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         _currentSessionId = $"Session_{DateTime.UtcNow:yyyyMMdd_HHmmss}_{SelectedLogSource}";
 
-        var reader = new WindowsEventLogReader(SelectedLogSource);
-        var levelAnalyzer = new LevelLogAnalyzer(SelectedLogLevel);
-
-        var timeSpan = SelectedTime switch
-        {
-            "Last hour" => TimeSpan.FromHours(1),
-            "Last 24 hours" => TimeSpan.FromDays(1),
-            "Last 3 days" => TimeSpan.FromDays(3),
-            "Last 7 days" => TimeSpan.FromDays(7),
-            _ => TimeSpan.Zero
-        };
-
-        if (timeSpan == TimeSpan.Zero)
-        {
-            Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                TextBlock = $"Error: Unknown time interval '{SelectedTime}'.";
-                IsLoading = false;
-                OnMonitoringStateChanged(this, EventArgs.Empty);
-            });
-            return;
-        }
-
-        var timeFilter = new TimeFilter(timeSpan);
+        // The level and the period are filtered by the event log service.
+        var reader = new WindowsEventLogSource(SelectedLogSource, SelectedLogLevel, period);
 
         // Captured per session: a late batch of a stopped session must not use the next session's settings.
         var logSource = SelectedLogSource;
@@ -619,7 +585,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         var sessionId = _currentSessionId;
 
         _onLogsChangedHandler = (_, args) =>
-            _ = ProcessNewLogsAsync(args.Logs, timeFilter, levelAnalyzer, logSource, logLevel, sessionId, processingToken);
+            _ = ProcessNewLogsAsync(args.Logs, logSource, logLevel, sessionId, processingToken);
 
         _monitor.LogsChanged += _onLogsChangedHandler;
         _monitor.Monitor(reader);
@@ -630,8 +596,6 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     /// </summary>
     private async Task ProcessNewLogsAsync(
         IReadOnlyList<LogEntry> logs,
-        TimeFilter timeFilter,
-        LevelLogAnalyzer levelAnalyzer,
         string logSource,
         string logLevel,
         string sessionId,
@@ -641,14 +605,14 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         {
             if (cancellationToken.IsCancellationRequested) return;
 
-            var newUniqueLevelLogs = levelAnalyzer.FilterByLevel(timeFilter.Filter(logs))
-                .Where(log => _processedLogs.TryAdd(log, 0))
-                .OrderBy(log => log.Timestamp)
+            // Entries without a record id cannot be matched against earlier reads, so they are kept.
+            var newUniqueLevelLogs = logs
+                .Where(log => log.RecordId is not { } id || _seenRecordIds.TryAdd(id, 0))
                 .ToList();
 
             if (newUniqueLevelLogs.Count == 0) return;
 
-            _ = SaveLogsToDatabaseAsync(newUniqueLevelLogs, sessionId);
+            EnqueueSaveToDatabase(newUniqueLevelLogs, sessionId);
 
             foreach (var batch in newUniqueLevelLogs.Chunk(OutputBatchSize))
             {
@@ -684,6 +648,31 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         var shownNote = _uniqueLogCount > MaxOutputLines ? $", showing last {MaxOutputLines}" : string.Empty;
         TextBlock =
             $"Monitoring {logSource}... Unique '{logLevel}' logs found: {_uniqueLogCount}{shownNote} (Session: {sessionId})";
+    }
+
+    private void EnqueueSaveToDatabase(List<LogEntry> logs, string sessionId)
+    {
+        lock (_saveChainLock)
+        {
+            _saveChain = SaveAfterAsync(_saveChain, logs, sessionId);
+        }
+    }
+
+    private async Task SaveAfterAsync(Task previousSave, List<LogEntry> logs, string sessionId)
+    {
+        await previousSave;
+        await SaveLogsToDatabaseAsync(logs, sessionId);
+    }
+
+    /// <summary>
+    /// Completes when every batch received so far has been written to the database.
+    /// </summary>
+    private Task WaitForPendingSavesAsync()
+    {
+        lock (_saveChainLock)
+        {
+            return _saveChain;
+        }
     }
 
     private async Task SaveLogsToDatabaseAsync(List<LogEntry> logs, string sessionId)
@@ -868,7 +857,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
     private async Task SaveLogsAsync()
     {
-        if (string.IsNullOrEmpty(SelectedFormat) || _processedLogs.IsEmpty)
+        if (string.IsNullOrEmpty(SelectedFormat) || _uniqueLogCount == 0 || string.IsNullOrEmpty(_currentSessionId))
         {
             TextBlock = "No logs to save or format not selected.";
             return;
@@ -879,8 +868,12 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
         try
         {
+            // Every monitored entry is in the database: export the session from there instead of keeping it in memory.
+            await WaitForPendingSavesAsync();
+            var sessionLogs = await LoadAllSessionLogsAsync(_currentSessionId);
+
             var filePath = await _exportService.ExportLogsAsync(
-                _processedLogs.Keys,
+                sessionLogs,
                 SelectedFormat
             );
 
@@ -998,6 +991,11 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         });
     }
 
+    private void OnMonitoringFailed(object? sender, MonitoringFailedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(() => _lastMonitoringError = e.Message);
+    }
+
     private async void OnMonitoringStateChanged(object? sender, EventArgs e)
     {
         await Dispatcher.UIThread.InvokeAsync(async () =>
@@ -1015,7 +1013,9 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
             }
             else
             {
-                TextBlock = "Monitoring stopped.";
+                TextBlock = _lastMonitoringError is null
+                    ? "Monitoring stopped."
+                    : $"Monitoring stopped: {_lastMonitoringError}";
                 IsLoading = false;
 
                 _statisticsService.InvalidateCache();
@@ -1226,6 +1226,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
             _monitor.MonitoringStarted -= OnMonitoringStateChanged;
             _monitor.MonitoringStopped -= OnMonitoringStateChanged;
+            _monitor.MonitoringFailed -= OnMonitoringFailed;
 
             _folderWatcher.Created -= OnLogDirectoryChanged;
             _folderWatcher.Deleted -= OnLogDirectoryChanged;
@@ -1268,6 +1269,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
             _monitor.MonitoringStarted -= OnMonitoringStateChanged;
             _monitor.MonitoringStopped -= OnMonitoringStateChanged;
+            _monitor.MonitoringFailed -= OnMonitoringFailed;
 
             _folderWatcher.Created -= OnLogDirectoryChanged;
             _folderWatcher.Deleted -= OnLogDirectoryChanged;

@@ -91,7 +91,7 @@
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
         <PackageReference Include="MimeKit" />
-        <PackageReference Include="System.Management" />
+        <PackageReference Include="System.Diagnostics.EventLog" />
         <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     </ItemGroup>
 

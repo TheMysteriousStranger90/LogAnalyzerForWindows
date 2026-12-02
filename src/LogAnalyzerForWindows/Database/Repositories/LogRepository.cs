@@ -20,6 +20,8 @@ internal sealed class LogRepository : ILogRepository
         {
             var entities = logs.Select(log => new LogEntryEntity
             {
+                RecordId = log.RecordId,
+                LogName = log.LogName,
                 Timestamp = log.Timestamp,
                 Level = log.Level,
                 Message = log.Message,
@@ -61,6 +63,8 @@ internal sealed class LogRepository : ILogRepository
                 .Take(pageSize)
                 .Select(e => new LogEntry
                 {
+                    RecordId = e.RecordId,
+                    LogName = e.LogName,
                     Timestamp = e.Timestamp,
                     Level = e.Level,
                     Message = e.Message,

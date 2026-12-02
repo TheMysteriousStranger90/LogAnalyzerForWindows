@@ -7,8 +7,6 @@ namespace LogAnalyzerForWindows.Models;
 
 internal sealed class LogMonitor : ILogMonitor, IDisposable
 {
-    private const int PollingIntervalMs = 1000;
-    private const int ErrorRetryDelayMs = 5000;
     private const int ChannelCapacity = 100;
 
     private readonly Lock _sync = new();
@@ -27,6 +25,7 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
     public event EventHandler<LogsChangedEventArgs>? LogsChanged;
     public event EventHandler? MonitoringStarted;
     public event EventHandler? MonitoringStopped;
+    public event EventHandler<MonitoringFailedEventArgs>? MonitoringFailed;
 
     public void Monitor(ILogReader reader)
     {
@@ -50,7 +49,8 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
         var channel = Channel.CreateBounded<IReadOnlyList<LogEntry>>(
             new BoundedChannelOptions(ChannelCapacity)
             {
-                FullMode = BoundedChannelFullMode.DropOldest,
+                // Wait instead of dropping: a slow consumer must not lose events.
+                FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,
                 SingleWriter = true
             });
@@ -84,7 +84,9 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Critical error in monitoring session: {ex.GetType().Name}: {ex.Message}");
+            // E.g. access denied to the log, or the log does not exist.
+            Debug.WriteLine($"Monitoring session failed: {ex.GetType().Name}: {ex.Message}");
+            MonitoringFailed?.Invoke(this, new MonitoringFailedEventArgs(ex.Message));
         }
         finally
         {
@@ -110,37 +112,17 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
     {
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            await foreach (var logs in reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                try
+                if (logs.Count > 0)
                 {
-                    var logs = await reader.ReadLogsAsync(cancellationToken).ConfigureAwait(false);
-
-                    if (logs.Count > 0)
-                    {
-                        await writer.WriteAsync(logs, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    await Task.Delay(PollingIntervalMs, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Error reading logs: {ex.GetType().Name}: {ex.Message}");
-
-                    try
-                    {
-                        await Task.Delay(ErrorRetryDelayMs, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
+                    await writer.WriteAsync(logs, cancellationToken).ConfigureAwait(false);
                 }
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal stop
         }
         finally
         {

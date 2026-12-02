@@ -29,6 +29,8 @@ internal sealed class LogAnalyzerDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
 
+            entity.Property(e => e.RecordId);
+            entity.Property(e => e.LogName).HasMaxLength(256);
             entity.Property(e => e.Timestamp);
             entity.Property(e => e.Level).HasMaxLength(50);
             entity.Property(e => e.Message);

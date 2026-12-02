@@ -8,8 +8,8 @@ namespace LogAnalyzerForWindows.Interfaces;
 /// </summary>
 /// <remarks>
 /// This interface provides functionality to continuously monitor log sources
-/// and notify subscribers when new log entries are detected. It implements
-/// a polling-based monitoring strategy with configurable intervals.
+/// and notify subscribers when new log entries are read. The reader delivers the
+/// existing entries of the requested period first, then new entries as they are written.
 /// </remarks>
 internal interface ILogMonitor
 {
@@ -40,6 +40,11 @@ internal interface ILogMonitor
     event EventHandler? MonitoringStopped;
 
     /// <summary>
+    /// Occurs when a monitoring session ends because of an error (raised before <see cref="MonitoringStopped"/>).
+    /// </summary>
+    event EventHandler<MonitoringFailedEventArgs>? MonitoringFailed;
+
+    /// <summary>
     /// Starts monitoring the specified log reader for new log entries.
     /// </summary>
     /// <param name="reader">The log reader instance to monitor for new entries.</param>
@@ -47,10 +52,10 @@ internal interface ILogMonitor
     /// This method:
     /// <list type="bullet">
     /// <item><description>Initiates continuous monitoring on a background thread</description></item>
-    /// <item><description>Polls the reader at regular intervals (typically 1 second)</description></item>
+    /// <item><description>Streams entries from the reader (history first, then new entries)</description></item>
     /// <item><description>Detects and reports new log entries via the <see cref="LogsChanged"/> event</description></item>
     /// <item><description>Continues until <see cref="StopMonitoring"/> is called or the monitor is disposed</description></item>
-    /// <item><description>Handles I/O and access exceptions gracefully by continuing to monitor</description></item>
+    /// <item><description>Ends the session and raises <see cref="MonitoringFailed"/> if the reader fails</description></item>
     /// </list>
     /// If monitoring is already active, this method has no effect.
     /// </remarks>

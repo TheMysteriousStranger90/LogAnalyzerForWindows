@@ -3,6 +3,8 @@
 internal sealed class LogEntryEntity
 {
     public int Id { get; set; }
+    public long? RecordId { get; set; }
+    public string? LogName { get; set; }
     public DateTime? Timestamp { get; set; }
     public string? Level { get; set; }
     public string? Message { get; set; }
