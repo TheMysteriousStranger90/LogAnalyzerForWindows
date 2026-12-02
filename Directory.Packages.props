@@ -15,10 +15,10 @@
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageVersion Include="Avalonia.Fonts.Inter" Version="11.3.23" />
     <PackageVersion Include="Avalonia.Diagnostics" Version="11.3.23" />
-    <!-- Deprecated upstream (last release 11.3.9); removed together with ReactiveUI in the MVVM refactoring -->
-    <PackageVersion Include="Avalonia.ReactiveUI" Version="11.3.9" />
     <PackageVersion Include="Avalonia.Controls.DataGrid" Version="11.3.13" />
     <PackageVersion Include="LiveChartsCore.SkiaSharpView.Avalonia" Version="2.2.0" />
+    <!-- MVVM source generators (MIT) -->
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- EF Core for SQLite -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />

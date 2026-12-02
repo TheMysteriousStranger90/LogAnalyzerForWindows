@@ -2,6 +2,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using CommunityToolkit.Mvvm.Messaging;
 using LogAnalyzerForWindows.Database;
 using LogAnalyzerForWindows.Database.Repositories;
 using LogAnalyzerForWindows.Interfaces;
@@ -95,6 +96,8 @@ internal sealed class App : Application
 
             desktop.ShutdownRequested += OnShutdownRequested;
             desktop.Exit += OnExit;
+
+            _ = mainViewModel.InitializeAsync();
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -121,13 +124,22 @@ internal sealed class App : Application
         services.AddTransient<IEmailService, EmailService>();
         services.AddTransient<IFileSystemService, FileSystemService>();
 
-        services.AddTransient<MainWindowViewModel>();
-        services.AddTransient<SettingsViewModel>();
-        services.AddTransient<DashboardViewModel>();
+        // UI plumbing for view models: background callbacks and messages between sections.
+        services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
+        services.AddSingleton<IMessenger>(WeakReferenceMessenger.Default);
+
+        // One instance of each section for the lifetime of the main window.
+        services.AddSingleton<MainWindowViewModel>();
+        services.AddSingleton<StatusViewModel>();
+        services.AddSingleton<MonitoringViewModel>();
+        services.AddSingleton<HistoryViewModel>();
+        services.AddSingleton<ExportViewModel>();
+        services.AddSingleton<DashboardViewModel>();
         services.AddTransient<PaginationViewModel>();
 
-        services.AddSingleton<Func<ILogRepository, PaginationViewModel>>(sp =>
-            repository => new PaginationViewModel(repository));
+        // A fresh settings view model each time the dialog opens.
+        services.AddTransient<SettingsViewModel>();
+        services.AddSingleton<Func<SettingsViewModel>>(sp => sp.GetRequiredService<SettingsViewModel>);
     }
 
     private void OnShutdownRequested(object? sender, ShutdownRequestedEventArgs e)

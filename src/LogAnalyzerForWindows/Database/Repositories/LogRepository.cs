@@ -92,6 +92,32 @@ internal sealed class LogRepository : ILogRepository
         }
     }
 
+    public async Task<List<LogEntry>> GetSessionLogsAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (context.ConfigureAwait(false))
+        {
+            return await context.LogEntries
+                .AsNoTracking()
+                .Where(e => e.SessionId == sessionId)
+                .OrderBy(e => e.Timestamp)
+                .Select(e => new LogEntry
+                {
+                    RecordId = e.RecordId,
+                    LogName = e.LogName,
+                    Timestamp = e.Timestamp,
+                    Level = e.Level,
+                    Message = e.Message,
+                    EventId = e.EventId,
+                    Source = e.Source
+                })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
     public async Task<List<string>> GetDistinctSourcesAsync(string? sessionId = null)
     {
         var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
@@ -225,7 +251,7 @@ internal sealed class LogRepository : ILogRepository
             var logsByHourRaw = await query
                 .Where(l => l.Timestamp.HasValue)
                 .GroupBy(l => new
-                    { l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day, l.Timestamp.Value.Hour })
+                { l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day, l.Timestamp.Value.Hour })
                 .Select(g => new { Date = g.Key, Count = g.Count() })
                 .OrderBy(x => x.Date.Year).ThenBy(x => x.Date.Month).ThenBy(x => x.Date.Day).ThenBy(x => x.Date.Hour)
                 .ToListAsync(cancellationToken)
@@ -315,7 +341,10 @@ internal sealed class LogRepository : ILogRepository
                     .Where(l => l.Timestamp.HasValue)
                     .GroupBy(l => new
                     {
-                        l.Timestamp!.Value.Year, l.Timestamp.Value.Month, l.Timestamp.Value.Day, l.Timestamp.Value.Hour
+                        l.Timestamp!.Value.Year,
+                        l.Timestamp.Value.Month,
+                        l.Timestamp.Value.Day,
+                        l.Timestamp.Value.Hour
                     })
                     .Select(g => new { Date = g.Key, Count = g.Count() })
                     .OrderBy(x => x.Date.Year).ThenBy(x => x.Date.Month).ThenBy(x => x.Date.Day)

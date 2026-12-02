@@ -8,10 +8,6 @@
              x:Class="LogAnalyzerForWindows.Views.DashboardView"
              x:DataType="vm:DashboardViewModel">
 
-    <Design.DataContext>
-        <vm:DashboardViewModel />
-    </Design.DataContext>
-
     <Grid RowDefinitions="Auto, Auto, *, Auto">
         <!-- Header -->
         <Border Grid.Row="0" Background="#1E1E1E" Padding="15" Margin="0,0,0,10">

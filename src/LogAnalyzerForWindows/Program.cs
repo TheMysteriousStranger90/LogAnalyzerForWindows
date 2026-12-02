@@ -1,6 +1,5 @@
 ﻿using System.Runtime.Versioning;
 using Avalonia;
-using Avalonia.ReactiveUI;
 using LogAnalyzerForWindows.Services;
 
 [assembly: SupportedOSPlatform("windows")]
@@ -46,6 +45,5 @@ internal sealed class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
-            .LogToTrace()
-            .UseReactiveUI();
+            .LogToTrace();
 }

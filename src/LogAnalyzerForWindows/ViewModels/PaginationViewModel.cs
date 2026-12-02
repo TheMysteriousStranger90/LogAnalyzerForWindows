@@ -1,8 +1,8 @@
 ﻿using System.Data.Common;
 using System.Diagnostics;
-using System.Windows.Input;
 using Avalonia.Collections;
-using LogAnalyzerForWindows.Commands;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using LogAnalyzerForWindows.Database.Repositories;
 using LogAnalyzerForWindows.Models;
 
@@ -12,160 +12,140 @@ namespace LogAnalyzerForWindows.ViewModels;
 /// All members are used from the UI thread. Every user action starts exactly one load;
 /// a response that arrives after a newer load was started is discarded, so pages never appear out of order.
 /// </remarks>
-internal sealed class PaginationViewModel : ViewModelBase
+internal sealed partial class PaginationViewModel(ILogRepository repository) : ObservableObject
 {
-    private readonly ILogRepository _repository;
-
-    private int _currentPage = 1;
-    private int _totalPages = 1;
-    private int _pageSize = 50;
-    private int _totalRecords;
-    private string? _levelFilter;
-    private DateTime? _startDate;
-    private DateTime? _endDate;
-    private string? _currentSessionId;
-    private string? _searchText;
-    private int? _eventIdFilter;
-    private string? _sourceFilter;
-    private bool _isLoading;
+    private string? _sessionId;
     private int _loadVersion;
     private int _filterOptionsVersion;
+    private bool _suppressPageLoad;
 
     public AvaloniaList<LogEntry> CurrentPageLogs { get; } = [];
     public AvaloniaList<int> PageSizes { get; } = [25, 50, 100, 200, 500];
     public AvaloniaList<string> AvailableSources { get; } = [];
     public AvaloniaList<int> AvailableEventIds { get; } = [];
 
-    public int CurrentPage
-    {
-        get => _currentPage;
-        set
-        {
-            if (SetProperty(ref _currentPage, value))
-            {
-                _ = LoadLogsAsync();
-            }
-        }
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PageInfo))]
+    [NotifyCanExecuteChangedFor(nameof(FirstPageCommand), nameof(PreviousPageCommand), nameof(NextPageCommand), nameof(LastPageCommand))]
+    public partial int CurrentPage { get; set; } = 1;
 
-    public int TotalPages
-    {
-        get => _totalPages;
-        private set => SetProperty(ref _totalPages, value);
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PageInfo))]
+    [NotifyCanExecuteChangedFor(nameof(NextPageCommand), nameof(LastPageCommand))]
+    public partial int TotalPages { get; private set; } = 1;
 
-    public int PageSize
-    {
-        get => _pageSize;
-        set
-        {
-            if (SetProperty(ref _pageSize, value))
-            {
-                ReloadFromFirstPage();
-            }
-        }
-    }
+    [ObservableProperty]
+    public partial int PageSize { get; set; } = 50;
 
-    public int TotalRecords
-    {
-        get => _totalRecords;
-        private set => SetProperty(ref _totalRecords, value);
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PageInfo))]
+    public partial int TotalRecords { get; private set; }
 
-    public string? SearchText
-    {
-        get => _searchText;
-        set
-        {
-            if (SetProperty(ref _searchText, value))
-            {
-                OnPropertyChanged(nameof(HasActiveFilters));
-            }
-        }
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveFilters))]
+    public partial string? SearchText { get; set; }
 
-    public int? EventIdFilter
-    {
-        get => _eventIdFilter;
-        set
-        {
-            if (SetProperty(ref _eventIdFilter, value))
-            {
-                OnPropertyChanged(nameof(HasActiveFilters));
-                ReloadFromFirstPage();
-            }
-        }
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveFilters))]
+    public partial int? EventIdFilter { get; set; }
 
-    public string? SourceFilter
-    {
-        get => _sourceFilter;
-        set
-        {
-            if (SetProperty(ref _sourceFilter, value))
-            {
-                OnPropertyChanged(nameof(HasActiveFilters));
-                ReloadFromFirstPage();
-            }
-        }
-    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveFilters))]
+    public partial string? SourceFilter { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoading { get; private set; }
 
     public bool HasActiveFilters =>
-        !string.IsNullOrWhiteSpace(_searchText) ||
-        _eventIdFilter.HasValue ||
-        !string.IsNullOrWhiteSpace(_sourceFilter);
+        !string.IsNullOrWhiteSpace(SearchText) ||
+        EventIdFilter.HasValue ||
+        !string.IsNullOrWhiteSpace(SourceFilter);
 
     public string PageInfo => $"Page {CurrentPage} of {TotalPages} (Total: {TotalRecords} records)";
 
-    public bool IsLoading
+    partial void OnCurrentPageChanged(int value)
     {
-        get => _isLoading;
-        set => SetProperty(ref _isLoading, value);
+        if (!_suppressPageLoad)
+        {
+            _ = LoadLogsAsync();
+        }
     }
 
-    public ICommand FirstPageCommand { get; }
-    public ICommand PreviousPageCommand { get; }
-    public ICommand NextPageCommand { get; }
-    public ICommand LastPageCommand { get; }
-    public ICommand RefreshCommand { get; }
-    public ICommand SearchCommand { get; }
-    public ICommand ClearFiltersCommand { get; }
+    partial void OnPageSizeChanged(int value) => ReloadFromFirstPage();
 
-    public PaginationViewModel(ILogRepository repository)
+    partial void OnEventIdFilterChanged(int? value) => ReloadFromFirstPage();
+
+    partial void OnSourceFilterChanged(string? value) => ReloadFromFirstPage();
+
+    [RelayCommand(CanExecute = nameof(CanGoBack))]
+    private void FirstPage() => CurrentPage = 1;
+
+    [RelayCommand(CanExecute = nameof(CanGoBack))]
+    private void PreviousPage() => CurrentPage--;
+
+    [RelayCommand(CanExecute = nameof(CanGoForward))]
+    private void NextPage() => CurrentPage++;
+
+    [RelayCommand(CanExecute = nameof(CanGoForward))]
+    private void LastPage() => CurrentPage = TotalPages;
+
+    private bool CanGoBack() => CurrentPage > 1;
+
+    private bool CanGoForward() => CurrentPage < TotalPages;
+
+    [RelayCommand]
+    private Task RefreshAsync() => LoadLogsAsync();
+
+    [RelayCommand]
+    private void Search() => ReloadFromFirstPage();
+
+    [RelayCommand]
+    private void ClearFilters()
     {
-        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
-
-        FirstPageCommand = new RelayCommand(() => CurrentPage = 1, () => CurrentPage > 1);
-        PreviousPageCommand = new RelayCommand(() => CurrentPage--, () => CurrentPage > 1);
-        NextPageCommand = new RelayCommand(() => CurrentPage++, () => CurrentPage < TotalPages);
-        LastPageCommand = new RelayCommand(() => CurrentPage = TotalPages, () => CurrentPage < TotalPages);
-        RefreshCommand = new AsyncRelayCommand(LoadLogsAsync);
-        SearchCommand = new RelayCommand(ReloadFromFirstPage);
-        ClearFiltersCommand = new RelayCommand(ClearAllFilters);
-    }
-
-    private void ClearAllFilters()
-    {
-        _searchText = null;
-        _eventIdFilter = null;
-        _sourceFilter = null;
-        _levelFilter = null;
-
-        OnPropertiesChanged(nameof(SearchText), nameof(EventIdFilter), nameof(SourceFilter), nameof(HasActiveFilters));
+        // Set together, then load once (each filter setter would otherwise start its own load).
+        _suppressPageLoad = true;
+        try
+        {
+            SearchText = null;
+            EventIdFilter = null;
+            SourceFilter = null;
+        }
+        finally
+        {
+            _suppressPageLoad = false;
+        }
 
         ReloadFromFirstPage();
     }
 
     /// <summary>
-    /// Goes to page 1 and loads it once. Setting the backing field avoids the second load
-    /// that the <see cref="CurrentPage"/> setter would start.
+    /// Shows the entries of one session (<see langword="null"/> = all sessions) from the first page.
+    /// </summary>
+    public void SetSession(string? sessionId)
+    {
+        _sessionId = sessionId;
+        _ = LoadFilterOptionsAsync();
+        ReloadFromFirstPage();
+    }
+
+    /// <summary>
+    /// Goes to page 1 and loads it exactly once.
     /// </summary>
     private void ReloadFromFirstPage()
     {
-        if (_currentPage != 1)
+        if (_suppressPageLoad)
         {
-            _currentPage = 1;
-            OnPropertyChanged(nameof(CurrentPage));
+            return;
+        }
+
+        _suppressPageLoad = true;
+        try
+        {
+            CurrentPage = 1;
+        }
+        finally
+        {
+            _suppressPageLoad = false;
         }
 
         _ = LoadLogsAsync();
@@ -178,16 +158,16 @@ internal sealed class PaginationViewModel : ViewModelBase
 
         try
         {
-            var (logs, totalCount) = await _repository.GetLogsAsync(
-                _currentPage,
-                _pageSize,
-                _levelFilter,
-                _startDate,
-                _endDate,
-                _currentSessionId,
-                _searchText,
-                _eventIdFilter,
-                _sourceFilter);
+            var (logs, totalCount) = await repository.GetLogsAsync(
+                CurrentPage,
+                PageSize,
+                levelFilter: null,
+                startDate: null,
+                endDate: null,
+                _sessionId,
+                SearchText,
+                EventIdFilter,
+                SourceFilter);
 
             if (version != _loadVersion)
             {
@@ -198,12 +178,9 @@ internal sealed class PaginationViewModel : ViewModelBase
             CurrentPageLogs.AddRange(logs);
 
             TotalRecords = totalCount;
-            TotalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)_pageSize));
+            TotalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)PageSize));
 
-            OnPropertyChanged(nameof(PageInfo));
-            UpdateCommandStates();
-
-            if (_currentPage > TotalPages)
+            if (CurrentPage > TotalPages)
             {
                 // The data shrank (e.g. a session was deleted): show the last existing page instead of an empty one.
                 CurrentPage = TotalPages;
@@ -222,14 +199,14 @@ internal sealed class PaginationViewModel : ViewModelBase
         }
     }
 
-    public async Task LoadFilterOptionsAsync()
+    private async Task LoadFilterOptionsAsync()
     {
         var version = ++_filterOptionsVersion;
 
         try
         {
-            var sources = await _repository.GetDistinctSourcesAsync(_currentSessionId);
-            var eventIds = await _repository.GetDistinctEventIdsAsync(_currentSessionId);
+            var sources = await repository.GetDistinctSourcesAsync(_sessionId);
+            var eventIds = await repository.GetDistinctEventIdsAsync(_sessionId);
 
             if (version != _filterOptionsVersion)
             {
@@ -247,24 +224,5 @@ internal sealed class PaginationViewModel : ViewModelBase
         {
             Debug.WriteLine($"Error while loading filter options: {ex.Message}");
         }
-    }
-
-    public void SetFilters(string? level = null, DateTime? start = null, DateTime? end = null, string? sessionId = null)
-    {
-        _levelFilter = level;
-        _startDate = start;
-        _endDate = end;
-        _currentSessionId = sessionId;
-
-        _ = LoadFilterOptionsAsync();
-        ReloadFromFirstPage();
-    }
-
-    private void UpdateCommandStates()
-    {
-        (FirstPageCommand as RelayCommand)?.OnCanExecuteChanged();
-        (PreviousPageCommand as RelayCommand)?.OnCanExecuteChanged();
-        (NextPageCommand as RelayCommand)?.OnCanExecuteChanged();
-        (LastPageCommand as RelayCommand)?.OnCanExecuteChanged();
     }
 }

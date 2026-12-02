@@ -18,6 +18,12 @@ internal interface ILogRepository
         string? sourceFilter = null);
 
     Task<List<string>> GetSessionIdsAsync();
+
+    /// <summary>
+    /// All entries of a session, oldest first (for export).
+    /// </summary>
+    Task<List<LogEntry>> GetSessionLogsAsync(string sessionId, CancellationToken cancellationToken = default);
+
     Task<List<string>> GetDistinctSourcesAsync(string? sessionId = null);
     Task<List<int>> GetDistinctEventIdsAsync(string? sessionId = null, int maxCount = 100);
     Task<int> DeleteOldLogsAsync(DateTime olderThan);

@@ -1,176 +1,74 @@
 ﻿using System.Diagnostics;
-using System.Windows.Input;
-using Avalonia.Threading;
-using LogAnalyzerForWindows.Commands;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
 
 namespace LogAnalyzerForWindows.ViewModels;
 
-internal sealed class SettingsViewModel : ViewModelBase
+/// <remarks>Used from the UI thread (the settings dialog).</remarks>
+internal sealed partial class SettingsViewModel : ObservableObject
 {
+    private const int DefaultSmtpPort = 587;
+
     private readonly ISettingsService _settingsService;
     private readonly IEmailService _emailService;
-
-    private string _smtpServer = string.Empty;
-    private int _smtpPort = 587;
-    private string _fromEmail = string.Empty;
-    private string _fromName = string.Empty;
-    private string _password = string.Empty;
-    private bool _useTls = true;
-
-    private bool _autoStartWithWindows;
-    private bool _minimizeToTray;
-    private bool _startMinimized;
-
-    private string _statusMessage = string.Empty;
-    private bool _isSaving;
-    private bool _isTesting;
-    private string _testEmail = string.Empty;
-
-    public string SmtpServer
-    {
-        get => _smtpServer;
-        set
-        {
-            if (SetProperty(ref _smtpServer, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public int SmtpPort
-    {
-        get => _smtpPort;
-        set
-        {
-            if (SetProperty(ref _smtpPort, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public string FromEmail
-    {
-        get => _fromEmail;
-        set
-        {
-            if (SetProperty(ref _fromEmail, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public string FromName
-    {
-        get => _fromName;
-        set => SetProperty(ref _fromName, value);
-    }
-
-    public string Password
-    {
-        get => _password;
-        set
-        {
-            if (SetProperty(ref _password, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public bool UseTls
-    {
-        get => _useTls;
-        set => SetProperty(ref _useTls, value);
-    }
-
-    public bool AutoStartWithWindows
-    {
-        get => _autoStartWithWindows;
-        set => SetProperty(ref _autoStartWithWindows, value);
-    }
-
-    public bool MinimizeToTray
-    {
-        get => _minimizeToTray;
-        set => SetProperty(ref _minimizeToTray, value);
-    }
-
-    public bool StartMinimized
-    {
-        get => _startMinimized;
-        set => SetProperty(ref _startMinimized, value);
-    }
-
-    public string StatusMessage
-    {
-        get => _statusMessage;
-        set => SetProperty(ref _statusMessage, value);
-    }
-
-    public bool IsSaving
-    {
-        get => _isSaving;
-        set
-        {
-            if (SetProperty(ref _isSaving, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public bool IsTesting
-    {
-        get => _isTesting;
-        set
-        {
-            if (SetProperty(ref _isTesting, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public string TestEmail
-    {
-        get => _testEmail;
-        set
-        {
-            if (SetProperty(ref _testEmail, value))
-            {
-                UpdateCommandStates();
-            }
-        }
-    }
-
-    public ICommand SaveCommand { get; }
-    public ICommand TestSmtpCommand { get; }
-    public ICommand ResetToDefaultCommand { get; }
-
-    public event Action? SettingsSaved;
 
     public SettingsViewModel(ISettingsService settingsService, IEmailService emailService)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _emailService = emailService ?? throw new ArgumentNullException(nameof(emailService));
 
-        SaveCommand = new AsyncRelayCommand(
-            SaveSettingsAsync,
-            () => !IsSaving && !IsTesting);
-
-        TestSmtpCommand = new AsyncRelayCommand(
-            TestSmtpConnectionAsync,
-            CanTestSmtp);
-
-        ResetToDefaultCommand = new RelayCommand(ResetToDefault);
-
         LoadSettings();
     }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
+    public partial string SmtpServer { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
+    public partial int SmtpPort { get; set; } = DefaultSmtpPort;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
+    public partial string FromEmail { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string FromName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
+    public partial string Password { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool UseTls { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool AutoStartWithWindows { get; set; }
+
+    [ObservableProperty]
+    public partial bool MinimizeToTray { get; set; }
+
+    [ObservableProperty]
+    public partial bool StartMinimized { get; set; }
+
+    [ObservableProperty]
+    public partial string StatusMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(TestSmtpCommand))]
+    public partial bool IsSaving { get; private set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(TestSmtpCommand))]
+    public partial bool IsTesting { get; private set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
+    public partial string TestEmail { get; set; } = string.Empty;
+
+    public event Action? SettingsSaved;
 
     private void LoadSettings()
     {
@@ -190,70 +88,73 @@ internal sealed class SettingsViewModel : ViewModelBase
         TestEmail = FromEmail;
     }
 
-    private async Task SaveSettingsAsync()
+    private bool CanSave() => !IsSaving && !IsTesting;
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task SaveAsync()
     {
         IsSaving = true;
         StatusMessage = "Saving settings...";
 
         try
         {
-            var settings = new AppSettings
-            {
-                Smtp = new SmtpSettings
-                {
-                    Server = SmtpServer,
-                    Port = SmtpPort,
-                    FromEmail = FromEmail,
-                    FromName = FromName,
-                    Password = Password,
-                    UseTls = UseTls
-                },
-                General = new GeneralSettings
-                {
-                    AutoStartWithWindows = AutoStartWithWindows,
-                    MinimizeToTray = MinimizeToTray,
-                    StartMinimized = StartMinimized
-                }
-            };
-
-            await _settingsService.SaveSettingsAsync(settings);
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                StatusMessage = "Settings saved successfully!";
-                SettingsSaved?.Invoke();
-            });
+            await SaveSettingsCoreAsync();
+            StatusMessage = "Settings saved successfully!";
+            SettingsSaved?.Invoke();
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             Debug.WriteLine($"Error saving settings: {ex.Message}");
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                StatusMessage = $"Error saving settings: {ex.Message}");
+            StatusMessage = $"Error saving settings: {ex.Message}";
         }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() => IsSaving = false);
+            IsSaving = false;
         }
     }
 
-    private bool CanTestSmtp()
+    private Task SaveSettingsCoreAsync()
     {
-        return !IsTesting && !IsSaving &&
-               !string.IsNullOrWhiteSpace(SmtpServer) &&
-               SmtpPort > 0 &&
-               !string.IsNullOrWhiteSpace(FromEmail) &&
-               !string.IsNullOrWhiteSpace(Password) &&
-               !string.IsNullOrWhiteSpace(TestEmail);
+        var settings = new AppSettings
+        {
+            Smtp = new SmtpSettings
+            {
+                Server = SmtpServer,
+                Port = SmtpPort,
+                FromEmail = FromEmail,
+                FromName = FromName,
+                Password = Password,
+                UseTls = UseTls
+            },
+            General = new GeneralSettings
+            {
+                AutoStartWithWindows = AutoStartWithWindows,
+                MinimizeToTray = MinimizeToTray,
+                StartMinimized = StartMinimized
+            }
+        };
+
+        return _settingsService.SaveSettingsAsync(settings);
     }
 
-    private async Task TestSmtpConnectionAsync()
+    private bool CanTestSmtp() =>
+        !IsTesting && !IsSaving &&
+        !string.IsNullOrWhiteSpace(SmtpServer) &&
+        SmtpPort > 0 &&
+        !string.IsNullOrWhiteSpace(FromEmail) &&
+        !string.IsNullOrWhiteSpace(Password) &&
+        !string.IsNullOrWhiteSpace(TestEmail);
+
+    [RelayCommand(CanExecute = nameof(CanTestSmtp))]
+    private async Task TestSmtpAsync()
     {
         IsTesting = true;
         StatusMessage = "Testing SMTP connection...";
 
         try
         {
-            await SaveSettingsAsync();
+            // The email service reads the saved settings, so the test uses what is on screen.
+            await SaveSettingsCoreAsync();
 
             await _emailService.SendEmailAsync(
                 "Test Recipient",
@@ -262,31 +163,29 @@ internal sealed class SettingsViewModel : ViewModelBase
                 "This is a test email from AzioEventLog Analyzer for Windows. If you received this, your SMTP settings are configured correctly.",
                 string.Empty);
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                StatusMessage = $"Test email sent successfully to {TestEmail}!");
+            StatusMessage = $"Test email sent successfully to {TestEmail}!";
         }
         catch (InvalidOperationException ex)
         {
             Debug.WriteLine($"SMTP test failed: {ex.Message}");
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                StatusMessage = $"SMTP test failed: {ex.Message}");
+            StatusMessage = $"SMTP test failed: {ex.Message}";
         }
         catch (IOException ex)
         {
             Debug.WriteLine($"SMTP test IO error: {ex.Message}");
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                StatusMessage = $"Connection error: {ex.Message}");
+            StatusMessage = $"Connection error: {ex.Message}";
         }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() => IsTesting = false);
+            IsTesting = false;
         }
     }
 
+    [RelayCommand]
     private void ResetToDefault()
     {
         SmtpServer = string.Empty;
-        SmtpPort = 587;
+        SmtpPort = DefaultSmtpPort;
         FromEmail = string.Empty;
         FromName = string.Empty;
         Password = string.Empty;
@@ -297,11 +196,5 @@ internal sealed class SettingsViewModel : ViewModelBase
         StartMinimized = false;
 
         StatusMessage = "Settings reset to defaults. Click Save to apply.";
-    }
-
-    private void UpdateCommandStates()
-    {
-        (TestSmtpCommand as AsyncRelayCommand)?.OnCanExecuteChanged();
-        (SaveCommand as AsyncRelayCommand)?.OnCanExecuteChanged();
     }
 }

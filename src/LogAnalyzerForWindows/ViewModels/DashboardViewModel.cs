@@ -1,156 +1,192 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
-using System.Windows.Input;
 using Avalonia.Collections;
-using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
-using LogAnalyzerForWindows.Commands;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
+using LogAnalyzerForWindows.ViewModels.Messages;
 using SkiaSharp;
 
 namespace LogAnalyzerForWindows.ViewModels;
 
-internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
+/// <remarks>Used from the UI thread; messages are sent on the UI thread.</remarks>
+internal sealed partial class DashboardViewModel : ObservableObject, IDisposable,
+    IRecipient<MonitoringStateChangedMessage>,
+    IRecipient<LogsSavedMessage>,
+    IRecipient<HistoryChangedMessage>
 {
     private readonly ILogStatisticsService _statisticsService;
+    private readonly IMessenger _messenger;
     private CancellationTokenSource? _loadingCts;
-    private bool _isLoading;
-    private string? _selectedSession;
-    private LogStatistics? _statistics;
-    private string _statusMessage = "Ready";
-    private bool _disposedValue;
+    private bool _disposed;
 
-    private ISeries[] _levelPieSeries = [];
-    private ISeries[] _timelineSeries = [];
-    private ISeries[] _topSourcesSeries = [];
-    private ISeries[] _topEventIdsSeries = [];
-
-    private Axis[] _timelineXAxes = [];
-    private Axis[] _timelineYAxes = [];
-    private Axis[] _sourcesXAxes = [];
-    private Axis[] _sourcesYAxes = [];
-    private Axis[] _eventIdsXAxes = [];
-    private Axis[] _eventIdsYAxes = [];
-
-    public DashboardViewModel(ILogStatisticsService statisticsService)
+    public DashboardViewModel(ILogStatisticsService statisticsService, IMessenger messenger)
     {
         _statisticsService = statisticsService ?? throw new ArgumentNullException(nameof(statisticsService));
-
-        RefreshCommand = new AsyncRelayCommand(
-            async () => await LoadDashboardDataAsync(),
-            () => !IsLoading);
+        _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
 
         InitializeChartAxes();
+        _messenger.RegisterAll(this);
     }
 
-    public bool IsLoading
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
+    public partial bool IsLoading { get; private set; }
+
+    [ObservableProperty]
+    public partial SessionFilterOption? SelectedSession { get; set; }
+
+    public AvaloniaList<SessionFilterOption> AvailableSessions { get; } = [SessionFilterOption.AllSessions];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TotalLogs), nameof(ErrorCount), nameof(WarningCount), nameof(InformationCount))]
+    public partial LogStatistics? Statistics { get; private set; }
+
+    [ObservableProperty]
+    public partial string StatusMessage { get; private set; } = "Ready";
+
+    public int TotalLogs => Statistics?.TotalLogs ?? 0;
+    public int ErrorCount => Statistics?.ErrorCount ?? 0;
+    public int WarningCount => Statistics?.WarningCount ?? 0;
+    public int InformationCount => Statistics?.InformationCount ?? 0;
+
+    [ObservableProperty]
+    public partial ISeries[] LevelPieSeries { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial ISeries[] TimelineSeries { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial Axis[] TimelineXAxes { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial Axis[] TimelineYAxes { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial Axis[] EventIdsXAxes { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial Axis[] EventIdsYAxes { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial ISeries[] TopSourcesSeries { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial Axis[] SourcesXAxes { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial Axis[] SourcesYAxes { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial ISeries[] TopEventIdsSeries { get; private set; } = [];
+
+    partial void OnSelectedSessionChanged(SessionFilterOption? value) => _ = LoadDashboardDataAsync();
+
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
+    private Task RefreshAsync() => LoadDashboardDataAsync();
+
+    private bool CanRefresh() => !IsLoading;
+
+    public void Receive(MonitoringStateChangedMessage message)
     {
-        get => _isLoading;
-        set
+        if (!message.IsMonitoring)
         {
-            if (SetProperty(ref _isLoading, value))
-            {
-                (RefreshCommand as AsyncRelayCommand)?.OnCanExecuteChanged();
-            }
+            _ = ReloadAllAsync();
         }
     }
 
-    public string? SelectedSession
+    public void Receive(LogsSavedMessage message) => _ = LoadSessionsAsync();
+
+    public void Receive(HistoryChangedMessage message) => _ = ReloadAllAsync();
+
+    /// <summary>
+    /// Reloads the session list and the charts after the stored data changed.
+    /// </summary>
+    public async Task ReloadAllAsync()
     {
-        get => _selectedSession;
-        set
+        _statisticsService.InvalidateCache();
+        await LoadSessionsAsync();
+        await LoadDashboardDataAsync();
+    }
+
+    public async Task LoadSessionsAsync()
+    {
+        try
         {
-            if (SetProperty(ref _selectedSession, value))
-            {
-                _ = LoadDashboardDataAsync();
-            }
+            var sessions = await _statisticsService.GetSessionsAsync();
+            var previous = SelectedSession;
+
+            AvailableSessions.Clear();
+            AvailableSessions.Add(SessionFilterOption.AllSessions);
+            AvailableSessions.AddRange(sessions.Select(SessionFilterOption.ForSession));
+
+            // Records compare by value: keep the selection if that session still exists.
+            SelectedSession = previous is not null && AvailableSessions.Contains(previous)
+                ? previous
+                : SessionFilterOption.AllSessions;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Data.Common.DbException)
+        {
+            Debug.WriteLine($"Error loading sessions: {ex.Message}");
         }
     }
 
-    public AvaloniaList<string> AvailableSessions { get; } = new() { "All Sessions" };
-
-    public LogStatistics? Statistics
+    public async Task LoadDashboardDataAsync()
     {
-        get => _statistics;
-        private set => SetProperty(ref _statistics, value);
+        if (_loadingCts != null)
+        {
+            await _loadingCts.CancelAsync();
+            _loadingCts.Dispose();
+        }
+
+        _loadingCts = new CancellationTokenSource();
+        var token = _loadingCts.Token;
+
+        IsLoading = true;
+        StatusMessage = "Loading dashboard data...";
+
+        try
+        {
+            var sessionId = SelectedSession?.SessionId;
+
+            var stats = await _statisticsService.GetStatisticsAsync(sessionId, token);
+            var timeSeries = await _statisticsService.GetTimeSeriesAsync(sessionId, TimeSpan.FromHours(1), token);
+            var topSources = await _statisticsService.GetTopSourcesAsync(10, sessionId, token);
+            var topEventIds = await _statisticsService.GetTopEventIdsAsync(10, sessionId, token);
+
+            token.ThrowIfCancellationRequested();
+
+            Statistics = stats;
+            UpdateLevelPieChart(stats);
+            UpdateTimelineChart(timeSeries);
+            UpdateTopSourcesChart(topSources);
+            UpdateTopEventIdsChart(topEventIds);
+
+            StatusMessage = $"Dashboard loaded. Total: {stats.TotalLogs} logs";
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer load replaced this one.
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Data.Common.DbException)
+        {
+            Debug.WriteLine($"Error loading dashboard: {ex.Message}");
+            StatusMessage = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+            {
+                IsLoading = false;
+            }
+        }
     }
-
-    public string StatusMessage
-    {
-        get => _statusMessage;
-        set => SetProperty(ref _statusMessage, value);
-    }
-
-    public int TotalLogs => _statistics?.TotalLogs ?? 0;
-    public int ErrorCount => _statistics?.ErrorCount ?? 0;
-    public int WarningCount => _statistics?.WarningCount ?? 0;
-    public int InformationCount => _statistics?.InformationCount ?? 0;
-
-    public ISeries[] LevelPieSeries
-    {
-        get => _levelPieSeries;
-        private set => SetProperty(ref _levelPieSeries, value);
-    }
-
-    public ISeries[] TimelineSeries
-    {
-        get => _timelineSeries;
-        private set => SetProperty(ref _timelineSeries, value);
-    }
-
-    public Axis[] TimelineXAxes
-    {
-        get => _timelineXAxes;
-        private set => SetProperty(ref _timelineXAxes, value);
-    }
-
-    public Axis[] TimelineYAxes
-    {
-        get => _timelineYAxes;
-        private set => SetProperty(ref _timelineYAxes, value);
-    }
-
-    public Axis[] EventIdsXAxes
-    {
-        get => _eventIdsXAxes;
-        private set => SetProperty(ref _eventIdsXAxes, value);
-    }
-
-    public Axis[] EventIdsYAxes
-    {
-        get => _eventIdsYAxes;
-        private set => SetProperty(ref _eventIdsYAxes, value);
-    }
-
-    public ISeries[] TopSourcesSeries
-    {
-        get => _topSourcesSeries;
-        private set => SetProperty(ref _topSourcesSeries, value);
-    }
-
-    public Axis[] SourcesXAxes
-    {
-        get => _sourcesXAxes;
-        private set => SetProperty(ref _sourcesXAxes, value);
-    }
-
-    public Axis[] SourcesYAxes
-    {
-        get => _sourcesYAxes;
-        private set => SetProperty(ref _sourcesYAxes, value);
-    }
-
-    public ISeries[] TopEventIdsSeries
-    {
-        get => _topEventIdsSeries;
-        private set => SetProperty(ref _topEventIdsSeries, value);
-    }
-
-    public ICommand RefreshCommand { get; }
 
     private void InitializeChartAxes()
     {
@@ -219,99 +255,6 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
         ];
     }
 
-    public async Task LoadSessionsAsync()
-    {
-        try
-        {
-            var sessions = await _statisticsService.GetSessionsAsync();
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                AvailableSessions.Clear();
-                AvailableSessions.Add("All Sessions");
-                foreach (var session in sessions)
-                {
-                    AvailableSessions.Add(session);
-                }
-
-                if (string.IsNullOrEmpty(SelectedSession))
-                {
-                    SelectedSession = "All Sessions";
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Error loading sessions: {ex.Message}");
-        }
-    }
-
-    public async Task LoadDashboardDataAsync()
-    {
-        if (_loadingCts != null)
-        {
-            await _loadingCts.CancelAsync();
-            _loadingCts.Dispose();
-        }
-
-        _loadingCts = new CancellationTokenSource();
-        var token = _loadingCts.Token;
-
-        IsLoading = true;
-        StatusMessage = "Loading dashboard data...";
-
-        try
-        {
-            var sessionId = SelectedSession == "All Sessions" ? null : SelectedSession;
-
-            var statsTask = _statisticsService.GetStatisticsAsync(sessionId, token);
-            var timeSeriesTask = _statisticsService.GetTimeSeriesAsync(sessionId, TimeSpan.FromHours(1), token);
-            var topSourcesTask = _statisticsService.GetTopSourcesAsync(10, sessionId, token);
-            var topEventIdsTask = _statisticsService.GetTopEventIdsAsync(10, sessionId, token);
-
-            await Task.WhenAll(statsTask, timeSeriesTask, topSourcesTask, topEventIdsTask);
-
-            token.ThrowIfCancellationRequested();
-
-            var stats = await statsTask;
-            var timeSeries = await timeSeriesTask;
-            var topSources = await topSourcesTask;
-            var topEventIds = await topEventIdsTask;
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                Statistics = stats;
-                UpdateLevelPieChart(stats);
-                UpdateTimelineChart(timeSeries);
-                UpdateTopSourcesChart(topSources);
-                UpdateTopEventIdsChart(topEventIds);
-
-                OnPropertiesChanged(nameof(TotalLogs), nameof(ErrorCount), nameof(WarningCount),
-                    nameof(InformationCount));
-
-                StatusMessage = $"Dashboard loaded. Total: {stats.TotalLogs} logs";
-            });
-        }
-        catch (OperationCanceledException)
-        {
-            Debug.WriteLine("Dashboard loading was cancelled");
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Error loading dashboard: {ex.Message}");
-            await Dispatcher.UIThread.InvokeAsync(() => StatusMessage = $"Error: {ex.Message}");
-        }
-        finally
-        {
-            IsLoading = false;
-        }
-    }
-
-    public void InvalidateCache()
-    {
-        _statisticsService.InvalidateCache();
-    }
-
     private void UpdateLevelPieChart(LogStatistics stats)
     {
         var data = new List<(string Name, int Value, SKColor Color)>
@@ -324,24 +267,17 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
             ("Other", stats.OtherCount, SKColors.Gray)
         };
 
-        var filteredData = data.Where(d => d.Value > 0).ToList();
-
-        if (filteredData.Count == 0)
-        {
-            LevelPieSeries = [];
-            return;
-        }
-
-        LevelPieSeries = filteredData
+        LevelPieSeries = data
+            .Where(d => d.Value > 0)
             .Select(d => new PieSeries<ObservableValue>
             {
                 Name = d.Name,
-                Values = new ObservableValue[] { new(d.Value) },
+                Values = [new(d.Value)],
                 Fill = new SolidColorPaint(d.Color),
                 DataLabelsPosition = LiveChartsCore.Measure.PolarLabelsPosition.Middle,
                 DataLabelsPaint = new SolidColorPaint(SKColors.White),
                 DataLabelsSize = 12,
-                DataLabelsFormatter = point => $"{d.Name} {d.Value}"
+                DataLabelsFormatter = _ => $"{d.Name} {d.Value}"
             })
             .Cast<ISeries>()
             .ToArray();
@@ -355,16 +291,12 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        var values = timeSeries
-            .Select(p => new DateTimePoint(p.Time, p.Count))
-            .ToList();
-
         TimelineSeries =
         [
             new LineSeries<DateTimePoint>
             {
                 Name = "Log Events",
-                Values = values,
+                Values = timeSeries.Select(p => new DateTimePoint(p.Time, p.Count)).ToList(),
                 Fill = new SolidColorPaint(SKColors.DodgerBlue.WithAlpha(50)),
                 Stroke = new SolidColorPaint(SKColors.DodgerBlue, 2),
                 GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
@@ -394,15 +326,12 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        var labels = topSources.Select(s => TruncateString(s.Source, 20)).ToArray();
-        var values = topSources.Select(s => s.Count).ToArray();
-
         TopSourcesSeries =
         [
             new ColumnSeries<int>
             {
                 Name = "Events",
-                Values = values,
+                Values = topSources.Select(s => s.Count).ToArray(),
                 Fill = new SolidColorPaint(SKColors.MediumPurple),
                 Stroke = null,
                 MaxBarWidth = 40
@@ -413,7 +342,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
         [
             new Axis
             {
-                Labels = labels,
+                Labels = topSources.Select(s => TruncateString(s.Source, 20)).ToArray(),
                 LabelsPaint = new SolidColorPaint(SKColors.LightGray),
                 LabelsRotation = 45
             }
@@ -429,15 +358,12 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        var labels = topEventIds.Select(e => $"ID: {e.EventId}").ToArray();
-        var values = topEventIds.Select(e => e.Count).ToArray();
-
         TopEventIdsSeries =
         [
             new RowSeries<int>
             {
                 Name = "Event Count",
-                Values = values,
+                Values = topEventIds.Select(e => e.Count).ToArray(),
                 Fill = new SolidColorPaint(SKColors.Coral),
                 Stroke = null,
                 MaxBarWidth = 25,
@@ -451,7 +377,7 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
         [
             new Axis
             {
-                Labels = labels,
+                Labels = topEventIds.Select(e => $"ID: {e.EventId}").ToArray(),
                 LabelsPaint = new SolidColorPaint(SKColors.LightGray),
                 TextSize = 11
             }
@@ -475,24 +401,14 @@ internal sealed class DashboardViewModel : ViewModelBase, IAsyncDisposable
         return value.Length <= maxLength ? value : value[..(maxLength - 3)] + "...";
     }
 
-    private async ValueTask DisposeAsyncCore()
+    public void Dispose()
     {
-        if (!_disposedValue)
-        {
-            if (_loadingCts != null)
-            {
-                await _loadingCts.CancelAsync();
-                _loadingCts.Dispose();
-                _loadingCts = null;
-            }
+        if (_disposed) return;
 
-            _disposedValue = true;
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await DisposeAsyncCore();
-        GC.SuppressFinalize(this);
+        _disposed = true;
+        _messenger.UnregisterAll(this);
+        _loadingCts?.Cancel();
+        _loadingCts?.Dispose();
+        _loadingCts = null;
     }
 }
