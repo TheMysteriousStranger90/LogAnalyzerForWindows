@@ -38,6 +38,18 @@ internal sealed class DialogService : IDialogService
         return await dialog.ShowDialog<bool>(owner);
     }
 
+    public async Task<string?> ShowTextInputDialogAsync(string title, string prompt, string? initialText = null)
+    {
+        if (GetMainWindow() is not { } owner)
+        {
+            return null;
+        }
+
+        var dialog = new TextInputDialog(title, prompt, initialText);
+        var text = await dialog.ShowDialog<string?>(owner);
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+
     private static Window? GetMainWindow() =>
         Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
             ? desktop.MainWindow

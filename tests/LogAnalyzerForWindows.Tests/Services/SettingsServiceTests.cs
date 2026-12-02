@@ -110,5 +110,34 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.False(service.IsSmtpConfigured());
     }
 
+    [Fact]
+    public async Task SaveSavedFiltersAsync_ThenNewInstance_RestoresThem()
+    {
+        // Arrange
+        var service = CreateService();
+        SavedFilter filter = new() { Name = "Failed logons", EventId = 4625, FieldName = "TargetUserName", FieldValue = "admin" };
+
+        // Act
+        await service.SaveSavedFiltersAsync([filter]);
+
+        // Assert
+        Assert.Equal(filter, Assert.Single(CreateService().GetSettings().SavedFilters));
+    }
+
+    [Fact]
+    public async Task SaveSettingsAsync_AfterFiltersWereSaved_KeepsTheFilters()
+    {
+        // Arrange
+        var service = CreateService();
+        await service.SaveSavedFiltersAsync([new SavedFilter { Name = "Disk", SearchText = "disk" }]);
+
+        // Act: the settings window passes settings without filters.
+        await service.SaveSettingsAsync(CreateSettings());
+
+        // Assert
+        Assert.Equal("Disk", Assert.Single(CreateService().GetSettings().SavedFilters).Name);
+        Assert.Equal(Password, CreateService().GetSmtpSettings().Password);
+    }
+
     public void Dispose() => _directory.Dispose();
 }

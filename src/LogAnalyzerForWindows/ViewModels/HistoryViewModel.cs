@@ -21,6 +21,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     private readonly ILogStatisticsService _statisticsService;
     private readonly ILogExportService _exportService;
     private readonly IDialogService _dialogService;
+    private readonly ISettingsService _settingsService;
     private readonly IMessenger _messenger;
     private readonly StatusViewModel _status;
     private readonly ILogger _logger;
@@ -30,6 +31,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         ILogStatisticsService statisticsService,
         ILogExportService exportService,
         IDialogService dialogService,
+        ISettingsService settingsService,
         IMessenger messenger,
         StatusViewModel status,
         PaginationViewModel pagination,
@@ -42,11 +44,14 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         _statisticsService = statisticsService;
         _exportService = exportService;
         _dialogService = dialogService;
+        _settingsService = settingsService;
         _messenger = messenger;
         _status = status;
         Pagination = pagination;
         Groups = groups;
         Details = details;
+
+        SavedFilters.ReplaceAll(_settingsService.GetSettings().SavedFilters);
 
         Pagination.FiltersChanged += OnFiltersChanged;
         Pagination.PropertyChanged += OnSelectionChanged;
@@ -61,6 +66,82 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
 
     /// <summary>The selected entry, or the latest entry of the selected group.</summary>
     public EventDetailsViewModel Details { get; }
+
+    /// <summary>Named filter sets from the settings file.</summary>
+    public RangeObservableCollection<SavedFilter> SavedFilters { get; } = [];
+
+    /// <summary>Choosing one applies its filters.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeleteSavedFilterCommand))]
+    public partial SavedFilter? SelectedSavedFilter { get; set; }
+
+    partial void OnSelectedSavedFilterChanged(SavedFilter? value)
+    {
+        if (value is not null)
+        {
+            Pagination.ApplySavedFilter(value);
+        }
+    }
+
+    /// <summary>
+    /// Saves the current search and filters under a name; an existing filter with that name is replaced.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveFilterAsync()
+    {
+        var name = await _dialogService.ShowTextInputDialogAsync(
+            "Save filter", "Name for the current search and filters:", SelectedSavedFilter?.Name);
+        if (name is null)
+        {
+            return;
+        }
+
+        var filter = Pagination.ToSavedFilter(name);
+        List<SavedFilter> filters =
+        [
+            .. SavedFilters.Where(f => !string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)),
+            filter
+        ];
+        filters.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+
+        if (await PersistSavedFiltersAsync(filters))
+        {
+            SelectedSavedFilter = filter;
+            _status.Message = $"Filter '{name}' saved.";
+        }
+    }
+
+    private bool CanDeleteSavedFilter() => SelectedSavedFilter is not null;
+
+    [RelayCommand(CanExecute = nameof(CanDeleteSavedFilter))]
+    private async Task DeleteSavedFilterAsync()
+    {
+        if (SelectedSavedFilter is not { } filter)
+        {
+            return;
+        }
+
+        if (await PersistSavedFiltersAsync([.. SavedFilters.Where(f => f != filter)]))
+        {
+            _status.Message = $"Filter '{filter.Name}' deleted.";
+        }
+    }
+
+    private async Task<bool> PersistSavedFiltersAsync(List<SavedFilter> filters)
+    {
+        try
+        {
+            await _settingsService.SaveSavedFiltersAsync(filters);
+            SavedFilters.ReplaceAll(filters);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogOperationFailed(_logger, "saving filters", ex);
+            _status.Message = $"Error saving filters: {ex.Message}";
+            return false;
+        }
+    }
 
     /// <summary>
     /// Shows one row per kind of event instead of every entry.
@@ -91,6 +172,13 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
 
     private void OnFiltersChanged(object? sender, EventArgs e)
     {
+        // Filters changed away from the chosen saved filter (e.g. Clear Filters): deselect it,
+        // so choosing it again applies it again.
+        if (SelectedSavedFilter is { } saved && Pagination.ToSavedFilter(saved.Name) != saved)
+        {
+            SelectedSavedFilter = null;
+        }
+
         if (IsGroupedView)
         {
             _ = Groups.LoadAsync(Pagination.CurrentFilter);

@@ -615,11 +615,25 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
         if (!string.IsNullOrWhiteSpace(filter.SessionId))
             query = query.Where(e => e.SessionId == filter.SessionId);
 
-        if (!string.IsNullOrWhiteSpace(filter.SearchText))
+        if (FullTextQuery.Build(filter.SearchText) is { } match)
         {
-            var searchPattern = $"%{EscapeLikePattern(filter.SearchText)}%";
-            query = query.Where(e =>
-                e.Message != null && EF.Functions.Like(e.Message, searchPattern, LikeEscapeCharacter));
+            // The full-text index (LogEntriesFts) answers the search; its rowid is LogEntries.Id.
+            var matchingIds = context.Database.SqlQuery<int>(
+                $"""SELECT rowid AS "Value" FROM "LogEntriesFts" WHERE "LogEntriesFts" MATCH {match}""");
+            query = query.Where(e => matchingIds.Contains(e.Id));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.FieldName) && !string.IsNullOrWhiteSpace(filter.FieldValue))
+        {
+            // A quoted JSON path, so field names with spaces or dots work; path and value are parameters.
+            var path = "$.\"" + filter.FieldName.Trim().Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+            var value = filter.FieldValue.Trim();
+            var fieldIds = context.Database.SqlQuery<int>(
+                $"""
+                 SELECT "Id" AS "Value" FROM "LogEntries"
+                 WHERE "EventDataJson" IS NOT NULL AND json_extract("EventDataJson", {path}) = {value} COLLATE NOCASE
+                 """);
+            query = query.Where(e => fieldIds.Contains(e.Id));
         }
 
         if (filter.EventId.HasValue)
@@ -639,17 +653,6 @@ internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> cont
 
         return query;
     }
-
-    private const string LikeEscapeCharacter = "\\";
-
-    /// <summary>
-    /// Escapes LIKE wildcards so user input is matched literally: a search for "100%" must not match everything.
-    /// </summary>
-    internal static string EscapeLikePattern(string value) =>
-        value
-            .Replace(LikeEscapeCharacter, LikeEscapeCharacter + LikeEscapeCharacter, StringComparison.Ordinal)
-            .Replace("%", LikeEscapeCharacter + "%", StringComparison.Ordinal)
-            .Replace("_", LikeEscapeCharacter + "_", StringComparison.Ordinal);
 
     public async Task<int> DeleteSessionAsync(string sessionId)
     {

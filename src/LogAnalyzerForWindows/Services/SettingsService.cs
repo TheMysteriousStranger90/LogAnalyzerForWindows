@@ -77,6 +77,34 @@ internal sealed partial class SettingsService : ISettingsService
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        // The settings window does not edit the saved filters: keep the stored ones.
+        await WriteAsync(new AppSettings
+        {
+            Smtp = settings.Smtp,
+            General = settings.General,
+            SavedFilters = _cachedSettings.SavedFilters
+        }).ConfigureAwait(false);
+
+        await _autoStartTask.SetEnabledAsync(settings.General.AutoStartWithWindows).ConfigureAwait(false);
+    }
+
+    public Task SaveSavedFiltersAsync(IReadOnlyList<SavedFilter> filters)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+
+        return WriteAsync(new AppSettings
+        {
+            Smtp = _cachedSettings.Smtp,
+            General = _cachedSettings.General,
+            SavedFilters = [.. filters]
+        });
+    }
+
+    /// <summary>
+    /// Writes the settings file (with the password protected) and makes <paramref name="settings"/> the current ones.
+    /// </summary>
+    private async Task WriteAsync(AppSettings settings)
+    {
         try
         {
             var settingsToSave = new AppSettings
@@ -90,7 +118,8 @@ internal sealed partial class SettingsService : ISettingsService
                     Password = EncryptPassword(settings.Smtp.Password),
                     UseTls = settings.Smtp.UseTls
                 },
-                General = settings.General
+                General = settings.General,
+                SavedFilters = settings.SavedFilters
             };
 
             var json = JsonSerializer.Serialize(settingsToSave, JsonOptions);
@@ -103,8 +132,6 @@ internal sealed partial class SettingsService : ISettingsService
             LogSaveFailed(_logger, ex);
             throw;
         }
-
-        await _autoStartTask.SetEnabledAsync(settings.General.AutoStartWithWindows).ConfigureAwait(false);
     }
 
     /// <summary>

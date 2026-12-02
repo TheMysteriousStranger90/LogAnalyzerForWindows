@@ -54,6 +54,17 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
     public partial string? SourceFilter { get; set; }
 
     /// <summary>
+    /// An EventData field that must equal <see cref="FieldValue"/> (applied by Search, like the search text).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveFilters))]
+    public partial string? FieldName { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveFilters))]
+    public partial string? FieldValue { get; set; }
+
+    /// <summary>
     /// Shows only one kind of event (set from the grouped view's "Show events").
     /// </summary>
     [ObservableProperty]
@@ -79,6 +90,7 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
         !string.IsNullOrWhiteSpace(SearchText) ||
         EventIdFilter.HasValue ||
         !string.IsNullOrWhiteSpace(SourceFilter) ||
+        (!string.IsNullOrWhiteSpace(FieldName) && !string.IsNullOrWhiteSpace(FieldValue)) ||
         IsFingerprintFilterActive;
 
     /// <summary>
@@ -90,6 +102,8 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
         SearchText = SearchText,
         EventId = EventIdFilter,
         Source = SourceFilter,
+        FieldName = FieldName,
+        FieldValue = FieldValue,
         Fingerprint = FingerprintFilter,
         IncludeMuted = ShowMuted
     };
@@ -151,6 +165,42 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
             SearchText = null;
             EventIdFilter = null;
             SourceFilter = null;
+            FieldName = null;
+            FieldValue = null;
+            FingerprintFilter = null;
+        }
+        finally
+        {
+            _suppressPageLoad = false;
+        }
+
+        ReloadFromFirstPage();
+    }
+
+    /// <summary>The current filters under a name (the session is not included).</summary>
+    public SavedFilter ToSavedFilter(string name) => new()
+    {
+        Name = name,
+        SearchText = SearchText,
+        EventId = EventIdFilter,
+        Source = SourceFilter,
+        FieldName = FieldName,
+        FieldValue = FieldValue
+    };
+
+    /// <summary>Replaces the filters with saved ones and loads the first page once.</summary>
+    public void ApplySavedFilter(SavedFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+
+        _suppressPageLoad = true;
+        try
+        {
+            SearchText = filter.SearchText;
+            EventIdFilter = filter.EventId;
+            SourceFilter = filter.Source;
+            FieldName = filter.FieldName;
+            FieldValue = filter.FieldValue;
             FingerprintFilter = null;
         }
         finally

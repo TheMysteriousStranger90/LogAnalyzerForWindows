@@ -240,14 +240,38 @@
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <TextBlock Text="🔍" VerticalAlignment="Center" FontSize="16" />
                                             <TextBox Text="{Binding History.Pagination.SearchText}"
-                                                     PlaceholderText="Search in messages..."
-                                                     MinWidth="300" />
+                                                     PlaceholderText="Search words in messages, sources and event data..."
+                                                     MinWidth="300">
+                                                <TextBox.KeyBindings>
+                                                    <KeyBinding Gesture="Enter" Command="{Binding History.Pagination.SearchCommand}" />
+                                                </TextBox.KeyBindings>
+                                                <ToolTip.Tip>Every word must match the start of a word: "disk err" finds "Disk error". Press Enter to search.</ToolTip.Tip>
+                                            </TextBox>
                                             <Button Content="Search"
                                                     Command="{Binding History.Pagination.SearchCommand}"
                                                     MinWidth="80" />
                                             <Button Content="Clear Filters"
                                                     Command="{Binding History.Pagination.ClearFiltersCommand}"
                                                     MinWidth="100" />
+
+                                            <ComboBox ItemsSource="{Binding History.SavedFilters}"
+                                                      SelectedItem="{Binding History.SelectedSavedFilter}"
+                                                      PlaceholderText="Saved filters"
+                                                      MinWidth="160"
+                                                      Margin="20,0,0,0">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:SavedFilter">
+                                                        <TextBlock Text="{Binding Name}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                                <ToolTip.Tip>Apply a saved set of search and filters</ToolTip.Tip>
+                                            </ComboBox>
+                                            <Button Content="Save filter..." Command="{Binding History.SaveFilterCommand}">
+                                                <ToolTip.Tip>Save the current search and filters under a name</ToolTip.Tip>
+                                            </Button>
+                                            <Button Content="🗑" Command="{Binding History.DeleteSavedFilterCommand}">
+                                                <ToolTip.Tip>Delete the selected saved filter</ToolTip.Tip>
+                                            </Button>
                                         </StackPanel>
 
                                         <StackPanel Orientation="Horizontal" Spacing="20">
@@ -265,6 +289,28 @@
                                                 <ComboBox ItemsSource="{Binding History.Pagination.AvailableSources}"
                                                           SelectedItem="{Binding History.Pagination.SourceFilter}"
                                                           MinWidth="200" />
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <TextBlock Text="Field:" VerticalAlignment="Center"
+                                                           FontWeight="SemiBold" />
+                                                <TextBox Text="{Binding History.Pagination.FieldName}"
+                                                         PlaceholderText="e.g. TargetUserName"
+                                                         Width="160">
+                                                    <TextBox.KeyBindings>
+                                                        <KeyBinding Gesture="Enter" Command="{Binding History.Pagination.SearchCommand}" />
+                                                    </TextBox.KeyBindings>
+                                                    <ToolTip.Tip>An event data field (see the Data tab of the details)</ToolTip.Tip>
+                                                </TextBox>
+                                                <TextBlock Text="=" VerticalAlignment="Center" />
+                                                <TextBox Text="{Binding History.Pagination.FieldValue}"
+                                                         PlaceholderText="value"
+                                                         Width="140">
+                                                    <TextBox.KeyBindings>
+                                                        <KeyBinding Gesture="Enter" Command="{Binding History.Pagination.SearchCommand}" />
+                                                    </TextBox.KeyBindings>
+                                                    <ToolTip.Tip>The whole value (letters A-Z in any case); press Enter or Search</ToolTip.Tip>
+                                                </TextBox>
                                             </StackPanel>
 
                                             <TextBlock Text="⚡ Filters Active"

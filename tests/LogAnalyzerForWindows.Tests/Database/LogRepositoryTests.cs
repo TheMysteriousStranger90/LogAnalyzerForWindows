@@ -45,21 +45,22 @@ public sealed class LogRepositoryTests
     }
 
     [Theory]
-    [InlineData("%", "100% done")]
-    [InlineData("_", "file_name.txt")]
-    [InlineData("\\", @"C:\Windows")]
-    public async Task GetLogsAsync_SearchWithLikeWildcard_MatchesTheCharacterLiterally(string search, string expected)
+    [InlineData("disk err", "Disk error on volume C")]
+    [InlineData("ОШИБКА доступ", "Ошибка доступа к файлу")]
+    [InlineData("0x80070005", "Failed with 0x80070005")]
+    [InlineData("C:\\Windows", @"Path C:\Windows not found")]
+    public async Task GetLogsAsync_FullTextSearch_MatchesAllWordsAsPrefixes(string search, string expected)
     {
         // Arrange
         using var database = await TempSqliteDatabase.CreateMigratedAsync();
         var repository = database.CreateRepository();
         await repository.SaveLogsAsync(
             [
-                TestLogs.Entry(1, message: "100% done"),
-                TestLogs.Entry(2, message: "100 percent"),
-                TestLogs.Entry(3, message: "file_name.txt"),
-                TestLogs.Entry(4, message: "filename.txt"),
-                TestLogs.Entry(5, message: @"C:\Windows")
+                TestLogs.Entry(1, message: "Disk error on volume C"),
+                TestLogs.Entry(2, message: "Disk is healthy"),
+                TestLogs.Entry(3, message: "Ошибка доступа к файлу"),
+                TestLogs.Entry(4, message: "Failed with 0x80070005"),
+                TestLogs.Entry(5, message: @"Path C:\Windows not found")
             ],
             "Session_A", Ct);
 
@@ -69,6 +70,47 @@ public sealed class LogRepositoryTests
         // Assert
         Assert.Equal(1, total);
         Assert.Equal(expected, Assert.Single(logs).Message);
+    }
+
+    [Theory]
+    [InlineData("\"unbalanced")]
+    [InlineData("NEAR(a b) OR c*")]
+    [InlineData("100% -done ^x")]
+    public async Task GetLogsAsync_SearchWithFts5Syntax_IsTreatedAsPlainWords(string search)
+    {
+        // Arrange
+        using var database = await TempSqliteDatabase.CreateMigratedAsync();
+        var repository = database.CreateRepository();
+        await repository.SaveLogsAsync([TestLogs.Entry(1, message: "Nothing to see")], "Session_A", Ct);
+
+        // Act (an operator reaching FTS5 unquoted would throw a syntax error)
+        var (_, total) = await repository.GetLogsAsync(1, 10, new LogFilter { SearchText = search }, Ct);
+
+        // Assert
+        Assert.Equal(0, total);
+    }
+
+    [Fact]
+    public async Task GetLogsAsync_EventDataField_MatchesTheValueIgnoringCase()
+    {
+        // Arrange
+        using var database = await TempSqliteDatabase.CreateMigratedAsync();
+        var repository = database.CreateRepository();
+        await repository.SaveLogsAsync(
+            [
+                TestLogs.Entry(1) with { EventDataJson = """{"TargetUserName":"Admin","IpAddress":"10.0.0.5"}""" },
+                TestLogs.Entry(2) with { EventDataJson = """{"TargetUserName":"bob","IpAddress":"10.0.0.5"}""" },
+                TestLogs.Entry(3)
+            ],
+            "Session_A", Ct);
+
+        // Act
+        var (logs, total) = await repository.GetLogsAsync(
+            1, 10, new LogFilter { FieldName = "TargetUserName", FieldValue = "admin" }, Ct);
+
+        // Assert
+        Assert.Equal(1, total);
+        Assert.Equal(1, Assert.Single(logs).RecordId);
     }
 
     [Fact]
@@ -147,19 +189,5 @@ public sealed class LogRepositoryTests
         // Assert
         Assert.Equal(3, deleted);
         Assert.Equal(["Session_B"], await repository.GetSessionIdsAsync());
-    }
-
-    [Theory]
-    [InlineData("plain", "plain")]
-    [InlineData("100%", "100\\%")]
-    [InlineData("a_b", "a\\_b")]
-    [InlineData("C:\\dir", "C:\\\\dir")]
-    public void EscapeLikePattern_SpecialCharacters_AreEscapedWithBackslash(string input, string expected)
-    {
-        // Act
-        var escaped = LogRepository.EscapeLikePattern(input);
-
-        // Assert
-        Assert.Equal(expected, escaped);
     }
 }

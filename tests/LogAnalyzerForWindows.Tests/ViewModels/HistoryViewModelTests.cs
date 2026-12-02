@@ -15,6 +15,8 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
     private readonly FakeDialogService _dialogs = new();
     private readonly WeakReferenceMessenger _messenger = new();
     private readonly TempDirectory _exportRoot = new();
+    private readonly TempDirectory _settingsFolder = new();
+    private SettingsService _settings = null!;
     private TempSqliteDatabase _database = null!;
     private LogRepository _repository = null!;
 
@@ -22,6 +24,7 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
     {
         _database = await TempSqliteDatabase.CreateMigratedAsync();
         _repository = _database.CreateRepository();
+        _settings = CreateSettings();
         await _repository.SaveLogsAsync(TestLogs.Entries(3), "Session_A");
         await _repository.SaveLogsAsync(TestLogs.Entries(2), "Session_B");
     }
@@ -34,6 +37,7 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
             TestServices.CreateStatistics(_repository),
             new LogExportService(new FakeTimeProvider(), _exportRoot.Path),
             _dialogs,
+            _settings,
             _messenger,
             status,
             new PaginationViewModel(_repository, NullLogger<PaginationViewModel>.Instance),
@@ -147,6 +151,75 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
         Assert.Equal(entry.Id, viewModel.Details.Entry?.Id);
     }
 
+    [Fact]
+    public async Task SaveFilterCommand_Name_StoresTheCurrentFiltersInTheSettings()
+    {
+        // Arrange
+        _dialogs.TextAnswer = "Errors";
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.Pagination.SearchText = "message";
+        viewModel.Pagination.FieldName = "TargetUserName";
+        viewModel.Pagination.FieldValue = "admin";
+
+        // Act
+        await viewModel.SaveFilterCommand.ExecuteAsync(null);
+
+        // Assert
+        var saved = Assert.Single(CreateSettings().GetSettings().SavedFilters);
+        Assert.Equal("Errors", saved.Name);
+        Assert.Equal("message", saved.SearchText);
+        Assert.Equal("admin", saved.FieldValue);
+        Assert.Equal(saved, viewModel.SelectedSavedFilter);
+    }
+
+    [Fact]
+    public async Task SelectedSavedFilter_Chosen_AppliesItsFilters()
+    {
+        // Arrange
+        await _settings.SaveSavedFiltersAsync([new SavedFilter { Name = "Two", SearchText = "Message 2" }]);
+        using var viewModel = CreateViewModel("Session_A");
+
+        // Act
+        viewModel.SelectedSavedFilter = viewModel.SavedFilters[0];
+        await viewModel.Pagination.LoadLogsAsync();
+
+        // Assert
+        Assert.Equal("Message 2", viewModel.Pagination.SearchText);
+        Assert.Equal(2, viewModel.Pagination.TotalRecords); // "Message 2" in both sessions
+    }
+
+    [Fact]
+    public async Task ClearFilters_AfterApplyingASavedFilter_DeselectsItSoItCanBeAppliedAgain()
+    {
+        // Arrange
+        await _settings.SaveSavedFiltersAsync([new SavedFilter { Name = "Two", SearchText = "Message 2" }]);
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.SelectedSavedFilter = viewModel.SavedFilters[0];
+
+        // Act
+        viewModel.Pagination.ClearFiltersCommand.Execute(null);
+
+        // Assert
+        Assert.Null(viewModel.SelectedSavedFilter);
+        Assert.Null(viewModel.Pagination.SearchText);
+    }
+
+    [Fact]
+    public async Task DeleteSavedFilterCommand_Selected_RemovesItFromTheSettings()
+    {
+        // Arrange
+        await _settings.SaveSavedFiltersAsync([new SavedFilter { Name = "Old" }]);
+        using var viewModel = CreateViewModel("Session_A");
+        viewModel.SelectedSavedFilter = viewModel.SavedFilters[0];
+
+        // Act
+        await viewModel.DeleteSavedFilterCommand.ExecuteAsync(null);
+
+        // Assert
+        Assert.Empty(viewModel.SavedFilters);
+        Assert.Empty(CreateSettings().GetSettings().SavedFilters);
+    }
+
     // The selection starts the load without awaiting it (a property setter).
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -156,10 +229,17 @@ public sealed class HistoryViewModelTests : IAsyncLifetime
         }
     }
 
+    private SettingsService CreateSettings() => new(
+        new FakeAutoStartTask(),
+        NullLogger<SettingsService>.Instance,
+        _settingsFolder.Combine("LocalAppData"),
+        _settingsFolder.Combine("Documents", "settings.json"));
+
     public ValueTask DisposeAsync()
     {
         _database.Dispose();
         _exportRoot.Dispose();
+        _settingsFolder.Dispose();
         return ValueTask.CompletedTask;
     }
 }

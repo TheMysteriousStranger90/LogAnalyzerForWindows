@@ -4,13 +4,18 @@ using LogAnalyzerForWindows.ViewModels;
 namespace LogAnalyzerForWindows.Tests.Infrastructure;
 
 /// <summary>
-/// Answers every confirmation with <see cref="Answer"/>.
+/// Answers every confirmation with <see cref="Answer"/> and every text prompt with <see cref="TextAnswer"/>.
 /// </summary>
 internal sealed class FakeDialogService : IDialogService
 {
     public bool Answer { get; set; }
 
     public int ConfirmationCount { get; private set; }
+
+    public string? TextAnswer { get; set; }
+
+    public Task<string?> ShowTextInputDialogAsync(string title, string prompt, string? initialText = null) =>
+        Task.FromResult(TextAnswer);
 
     public Task ShowSettingsDialogAsync(SettingsViewModel viewModel) => Task.CompletedTask;
 

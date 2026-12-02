@@ -18,6 +18,12 @@ internal interface IDialogService
     /// <see langword="true"/> only when the user confirmed; <see langword="false"/> when cancelled
     /// or when no window is available to ask.
     /// </returns>
+    /// <summary>
+    /// Asks the user for a line of text.
+    /// </summary>
+    /// <returns>The trimmed text; <see langword="null"/> when cancelled, empty, or when no window is available.</returns>
+    Task<string?> ShowTextInputDialogAsync(string title, string prompt, string? initialText = null);
+
     Task<bool> ShowConfirmationDialogAsync(
         string title,
         string message,

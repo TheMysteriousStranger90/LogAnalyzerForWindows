@@ -42,7 +42,7 @@ internal sealed partial class ExportViewModel : ObservableObject, IDisposable
         _folderWatcher = CreateFolderWatcher();
     }
 
-    public IReadOnlyList<string> Formats { get; } = ["TXT", "JSON"];
+    public IReadOnlyList<string> Formats { get; } = ["TXT", "JSON", "CSV", "HTML"];
 
     [ObservableProperty]
     public partial string SelectedFormat { get; set; } = "TXT";
