@@ -7,9 +7,14 @@ internal interface ISettingsService
     AppSettings GetSettings();
 
     /// <summary>
-    /// Saves the SMTP and general settings and applies auto-start. The saved filters stay as they are.
+    /// Saves the SMTP, general and retention settings and applies auto-start. The saved filters stay as they are.
     /// </summary>
     Task SaveSettingsAsync(AppSettings settings);
+
+    /// <summary>
+    /// Replaces the retention settings; nothing else changes (no auto-start registration).
+    /// </summary>
+    Task SaveRetentionAsync(RetentionSettings retention);
 
     /// <summary>
     /// Replaces the saved history filters; nothing else changes (no auto-start registration).

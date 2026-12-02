@@ -15,7 +15,7 @@ namespace LogAnalyzerForWindows.ViewModels;
 /// </summary>
 /// <remarks>Used from the UI thread; messages are sent on the UI thread.</remarks>
 internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, IRecipient<LogsSavedMessage>,
-    IRecipient<EventTypeMarkChangedMessage>
+    IRecipient<EventTypeMarkChangedMessage>, IRecipient<HistoryChangedMessage>
 {
     private readonly ILogRepository _logRepository;
     private readonly ILogStatisticsService _statisticsService;
@@ -189,6 +189,16 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     {
         Pagination.FingerprintFilter = fingerprint;
         IsGroupedView = false;
+    }
+
+    // Entries were deleted (retention, or a deletion here): sessions and pages may be gone.
+    public void Receive(HistoryChangedMessage message)
+    {
+        _ = RefreshRecordsStateAsync();
+        if (IsActive)
+        {
+            _ = LoadSessionsAsync();
+        }
     }
 
     // A muted kind of event disappears from (or returns to) the list of entries.

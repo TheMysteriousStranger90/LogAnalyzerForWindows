@@ -30,6 +30,25 @@ public sealed class DatabaseInitializerTests
         """;
 
     [Fact]
+    public async Task InitializeAsync_NewOrExistingDatabase_ReportsWhetherItWasCreated()
+    {
+        // Arrange
+        using var fresh = TempSqliteDatabase.CreateEmpty();
+        using var legacy = TempSqliteDatabase.CreateEmpty();
+        await legacy.ExecuteAsync(LegacySchemaSql);
+
+        // Act
+        var freshIsNew = await fresh.CreateInitializer().InitializeAsync(TestContext.Current.CancellationToken);
+        var freshAgainIsNew = await fresh.CreateInitializer().InitializeAsync(TestContext.Current.CancellationToken);
+        var legacyIsNew = await legacy.CreateInitializer().InitializeAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(freshIsNew);
+        Assert.False(freshAgainIsNew);
+        Assert.False(legacyIsNew);
+    }
+
+    [Fact]
     public async Task InitializeAsync_EmptyFile_AppliesAllMigrations()
     {
         // Arrange

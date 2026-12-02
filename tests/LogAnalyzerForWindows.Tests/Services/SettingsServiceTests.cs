@@ -139,5 +139,63 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(Password, CreateService().GetSmtpSettings().Password);
     }
 
+    [Fact]
+    public void Constructor_SettingsWithoutRetention_LeavesItUnset()
+    {
+        // Act (no file: as for every version before retention)
+        var service = CreateService();
+
+        // Assert
+        Assert.Null(service.GetSettings().Retention);
+    }
+
+    [Fact]
+    public async Task SaveRetentionAsync_Values_AreRestoredAndOtherSettingsKept()
+    {
+        // Arrange
+        var service = CreateService();
+        await service.SaveSettingsAsync(CreateSettings());
+
+        // Act
+        await service.SaveRetentionAsync(RetentionSettings.KeepEverything());
+
+        // Assert
+        var reloaded = CreateService().GetSettings();
+        Assert.Equal(0, reloaded.Retention?.KeepDays);
+        Assert.Equal(0, reloaded.Retention?.MaxDatabaseSizeMb);
+        Assert.Equal(Password, reloaded.Smtp.Password);
+    }
+
+    [Theory]
+    [InlineData(true, RetentionSettings.DefaultKeepDays, RetentionSettings.DefaultMaxDatabaseSizeMb)]
+    [InlineData(false, 0, 0)]
+    public void ForFirstRun_NewOrExistingDatabase_ChoosesTheLimits(bool isNewDatabase, int keepDays, int maxMb)
+    {
+        // Act
+        var retention = RetentionSettings.ForFirstRun(isNewDatabase);
+
+        // Assert
+        Assert.Equal(keepDays, retention.KeepDays);
+        Assert.Equal(maxMb, retention.MaxDatabaseSizeMb);
+    }
+
+    [Fact]
+    public async Task SaveSavedFiltersAsync_AfterRetentionWasSaved_KeepsTheRetention()
+    {
+        // Arrange
+        var service = CreateService();
+        var settings = CreateSettings();
+        settings.Retention = new RetentionSettings { KeepDays = 7, MaxDatabaseSizeMb = 100 };
+        await service.SaveSettingsAsync(settings);
+
+        // Act
+        await service.SaveSavedFiltersAsync([new SavedFilter { Name = "Any" }]);
+
+        // Assert
+        var retention = CreateService().GetSettings().Retention;
+        Assert.Equal(7, retention?.KeepDays);
+        Assert.Equal(100, retention?.MaxDatabaseSizeMb);
+    }
+
     public void Dispose() => _directory.Dispose();
 }

@@ -133,6 +133,54 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Database (retention) Section -->
+                <Border Background="#2D2D2D" CornerRadius="8" Padding="15">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Database"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#0078D4" />
+
+                        <Grid ColumnDefinitions="200, *" RowDefinitions="Auto, Auto" RowSpacing="10">
+                            <TextBlock Grid.Row="0" Grid.Column="0"
+                                       Text="Keep entries for (days):"
+                                       VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="0" Grid.Column="1"
+                                           Value="{Binding KeepDays}"
+                                           Minimum="0"
+                                           Maximum="3650"
+                                           FormatString="0">
+                                <ToolTip.Tip>Entries with an older event time are deleted automatically (0 = keep everything)</ToolTip.Tip>
+                            </NumericUpDown>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0"
+                                       Text="Maximum size (MB):"
+                                       VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="1"
+                                           Value="{Binding MaxDatabaseSizeMb}"
+                                           Minimum="0"
+                                           Maximum="100000"
+                                           Increment="100"
+                                           FormatString="0">
+                                <ToolTip.Tip>Above this size the oldest entries are deleted (0 = no limit)</ToolTip.Tip>
+                            </NumericUpDown>
+                        </Grid>
+
+                        <TextBlock TextWrapping="Wrap" Foreground="#AAAAAA" FontSize="12"
+                                   Text="Applied at start and every 6 hours. Marks (known, muted) and which kinds of events were seen are kept." />
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="{Binding DatabaseSizeText}" VerticalAlignment="Center" />
+                            <Button Content="Apply now" Command="{Binding ApplyRetentionNowCommand}">
+                                <ToolTip.Tip>Delete what is outside the values above now (they are saved only with Save)</ToolTip.Tip>
+                            </Button>
+                            <Button Content="Compact" Command="{Binding CompactDatabaseCommand}">
+                                <ToolTip.Tip>Shrink the database file after deletions (VACUUM)</ToolTip.Tip>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Info Section -->
                 <Border Background="#1E3A5F" CornerRadius="8" Padding="15">
                     <StackPanel Spacing="8">

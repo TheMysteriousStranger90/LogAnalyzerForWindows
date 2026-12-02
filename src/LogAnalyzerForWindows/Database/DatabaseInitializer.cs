@@ -36,14 +36,18 @@ internal sealed partial class DatabaseInitializer(
         """CREATE INDEX IF NOT EXISTS "IX_LogEntries_Timestamp" ON "LogEntries" ("Timestamp");"""
     ];
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public async Task<bool> InitializeAsync(CancellationToken cancellationToken = default)
     {
         var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
+            var isNew = !await TableExistsAsync(context, LogEntriesTable, cancellationToken).ConfigureAwait(false);
+
             await BaselineLegacyDatabaseAsync(context, cancellationToken).ConfigureAwait(false);
             await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
             await BackfillFingerprintsAsync(context, cancellationToken).ConfigureAwait(false);
+
+            return isNew;
         }
     }
 

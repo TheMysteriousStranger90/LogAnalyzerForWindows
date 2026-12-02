@@ -1,7 +1,11 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿using System.Data.Common;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
+using LogAnalyzerForWindows.ViewModels.Messages;
 
 namespace LogAnalyzerForWindows.ViewModels;
 
@@ -12,14 +16,37 @@ internal sealed partial class SettingsViewModel : ObservableObject
 
     private readonly ISettingsService _settingsService;
     private readonly IEmailService _emailService;
+    private readonly IDatabaseMaintenanceService _maintenanceService;
+    private readonly IMessenger _messenger;
 
-    public SettingsViewModel(ISettingsService settingsService, IEmailService emailService)
+    public SettingsViewModel(
+        ISettingsService settingsService,
+        IEmailService emailService,
+        IDatabaseMaintenanceService maintenanceService,
+        IMessenger messenger)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _emailService = emailService ?? throw new ArgumentNullException(nameof(emailService));
+        _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
+        _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
 
         LoadSettings();
     }
+
+    /// <summary>Entries with an older event time are deleted; 0 keeps everything.</summary>
+    [ObservableProperty]
+    public partial int KeepDays { get; set; } = RetentionSettings.DefaultKeepDays;
+
+    /// <summary>Above this size the oldest entries are deleted; 0 means no limit.</summary>
+    [ObservableProperty]
+    public partial int MaxDatabaseSizeMb { get; set; } = RetentionSettings.DefaultMaxDatabaseSizeMb;
+
+    [ObservableProperty]
+    public partial string DatabaseSizeText { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ApplyRetentionNowCommand), nameof(CompactDatabaseCommand))]
+    public partial bool IsMaintaining { get; private set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(TestSmtpCommand))]
@@ -84,7 +111,91 @@ internal sealed partial class SettingsViewModel : ObservableObject
         MinimizeToTray = settings.General.MinimizeToTray;
         StartMinimized = settings.General.StartMinimized;
 
+        var retention = settings.Retention ?? RetentionSettings.KeepEverything();
+        KeepDays = retention.KeepDays;
+        MaxDatabaseSizeMb = retention.MaxDatabaseSizeMb;
+        _ = RefreshDatabaseSizeAsync();
+
         TestEmail = FromEmail;
+    }
+
+    private async Task RefreshDatabaseSizeAsync()
+    {
+        try
+        {
+            DatabaseSizeText = $"Current size: {FormatMegabytes(await _maintenanceService.GetDatabaseSizeAsync())}";
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException or IOException)
+        {
+            DatabaseSizeText = "Current size: unknown";
+        }
+    }
+
+    private static string FormatMegabytes(long bytes) =>
+        (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+
+    private RetentionSettings CurrentRetention() => new()
+    {
+        KeepDays = Math.Max(0, KeepDays),
+        MaxDatabaseSizeMb = Math.Max(0, MaxDatabaseSizeMb)
+    };
+
+    private bool CanMaintain() => !IsMaintaining;
+
+    /// <summary>
+    /// Applies the retention values shown (saved or not) now, instead of waiting for the next automatic run.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanMaintain))]
+    private async Task ApplyRetentionNowAsync()
+    {
+        IsMaintaining = true;
+        StatusMessage = "Applying retention...";
+
+        try
+        {
+            var result = await _maintenanceService.ApplyRetentionAsync(CurrentRetention());
+            if (result.Deleted > 0)
+            {
+                _messenger.Send(new HistoryChangedMessage());
+            }
+
+            StatusMessage = result.Deleted > 0
+                ? $"Deleted {result.Deleted} old entries. Database size: {FormatMegabytes(result.SizeBytes)}."
+                : "Nothing to delete: the history is within the limits.";
+            DatabaseSizeText = $"Current size: {FormatMegabytes(result.SizeBytes)}";
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException or IOException)
+        {
+            StatusMessage = $"Applying retention failed: {ex.Message}";
+        }
+        finally
+        {
+            IsMaintaining = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanMaintain))]
+    private async Task CompactDatabaseAsync()
+    {
+        IsMaintaining = true;
+        StatusMessage = "Compacting the database...";
+
+        try
+        {
+            var compacted = await _maintenanceService.CompactAsync();
+            await RefreshDatabaseSizeAsync();
+            StatusMessage = compacted
+                ? $"Database compacted. {DatabaseSizeText}."
+                : "The database is busy (for example, monitoring is running). Try again later.";
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException or IOException)
+        {
+            StatusMessage = $"Compacting failed: {ex.Message}";
+        }
+        finally
+        {
+            IsMaintaining = false;
+        }
     }
 
     private async Task RefreshAutoStartStateAsync()
@@ -133,7 +244,8 @@ internal sealed partial class SettingsViewModel : ObservableObject
                 AutoStartWithWindows = AutoStartWithWindows,
                 MinimizeToTray = MinimizeToTray,
                 StartMinimized = StartMinimized
-            }
+            },
+            Retention = CurrentRetention()
         };
 
         return _settingsService.SaveSettingsAsync(settings);
@@ -194,6 +306,9 @@ internal sealed partial class SettingsViewModel : ObservableObject
         AutoStartWithWindows = false;
         MinimizeToTray = false;
         StartMinimized = false;
+
+        KeepDays = RetentionSettings.DefaultKeepDays;
+        MaxDatabaseSizeMb = RetentionSettings.DefaultMaxDatabaseSizeMb;
 
         StatusMessage = "Settings reset to defaults. Click Save to apply.";
     }

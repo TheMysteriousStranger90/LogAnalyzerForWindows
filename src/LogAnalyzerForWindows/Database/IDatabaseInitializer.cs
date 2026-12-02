@@ -9,5 +9,6 @@ internal interface IDatabaseInitializer
     /// Applies pending EF Core migrations. Databases created by older versions with <c>EnsureCreated</c>
     /// (no migrations history) are baselined first, so their data is kept.
     /// </summary>
-    Task InitializeAsync(CancellationToken cancellationToken = default);
+    /// <returns><see langword="true"/> when the database was created now (a new installation).</returns>
+    Task<bool> InitializeAsync(CancellationToken cancellationToken = default);
 }

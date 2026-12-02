@@ -82,10 +82,24 @@ internal sealed partial class SettingsService : ISettingsService
         {
             Smtp = settings.Smtp,
             General = settings.General,
+            Retention = settings.Retention ?? _cachedSettings.Retention,
             SavedFilters = _cachedSettings.SavedFilters
         }).ConfigureAwait(false);
 
         await _autoStartTask.SetEnabledAsync(settings.General.AutoStartWithWindows).ConfigureAwait(false);
+    }
+
+    public Task SaveRetentionAsync(RetentionSettings retention)
+    {
+        ArgumentNullException.ThrowIfNull(retention);
+
+        return WriteAsync(new AppSettings
+        {
+            Smtp = _cachedSettings.Smtp,
+            General = _cachedSettings.General,
+            Retention = retention,
+            SavedFilters = _cachedSettings.SavedFilters
+        });
     }
 
     public Task SaveSavedFiltersAsync(IReadOnlyList<SavedFilter> filters)
@@ -96,6 +110,7 @@ internal sealed partial class SettingsService : ISettingsService
         {
             Smtp = _cachedSettings.Smtp,
             General = _cachedSettings.General,
+            Retention = _cachedSettings.Retention,
             SavedFilters = [.. filters]
         });
     }
@@ -119,6 +134,7 @@ internal sealed partial class SettingsService : ISettingsService
                     UseTls = settings.Smtp.UseTls
                 },
                 General = settings.General,
+                Retention = settings.Retention,
                 SavedFilters = settings.SavedFilters
             };
 
