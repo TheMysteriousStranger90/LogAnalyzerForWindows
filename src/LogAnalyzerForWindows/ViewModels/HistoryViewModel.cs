@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Data.Common;
-using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -49,7 +48,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
 
     public PaginationViewModel Pagination { get; }
 
-    public AvaloniaList<SessionFilterOption> AvailableSessions { get; } = [SessionFilterOption.AllSessions];
+    public RangeObservableCollection<SessionFilterOption> AvailableSessions { get; } = [SessionFilterOption.AllSessions];
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ExportSessionCommand), nameof(DeleteSessionCommand))]
@@ -109,9 +108,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         {
             var sessions = await _logRepository.GetSessionIdsAsync();
 
-            AvailableSessions.Clear();
-            AvailableSessions.Add(SessionFilterOption.AllSessions);
-            AvailableSessions.AddRange(sessions.Select(SessionFilterOption.ForSession));
+            AvailableSessions.ReplaceAll([SessionFilterOption.AllSessions, .. sessions.Select(SessionFilterOption.ForSession)]);
 
             if (SelectedSession == SessionFilterOption.AllSessions)
             {

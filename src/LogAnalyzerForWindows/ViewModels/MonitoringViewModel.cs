@@ -2,7 +2,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Runtime.Versioning;
-using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -85,14 +84,14 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         SelectedPeriod = Periods[0];
     }
 
-    public AvaloniaList<string> LogSources { get; } = [];
-    public AvaloniaList<string> LogLevels { get; } = [];
+    public RangeObservableCollection<string> LogSources { get; } = [];
+    public RangeObservableCollection<string> LogLevels { get; } = [];
     public IReadOnlyList<MonitoringPeriod> Periods { get; } = MonitoringPeriod.All;
 
     /// <summary>
     /// Real-time output, newest last. Capped at <see cref="MaxOutputLines"/>; every entry is still saved to the database.
     /// </summary>
-    public AvaloniaList<string> OutputLines { get; } = [];
+    public RangeObservableCollection<string> OutputLines { get; } = [];
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
@@ -130,8 +129,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
 
         var previousLevel = SelectedLogLevel;
 
-        LogLevels.Clear();
-        LogLevels.AddRange(WindowsEventLogSource.GetLevelsForLog(value));
+        LogLevels.ReplaceAll(WindowsEventLogSource.GetLevelsForLog(value));
 
         SelectedLogLevel = previousLevel is not null && LogLevels.Contains(previousLevel)
             ? previousLevel
@@ -142,8 +140,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
     {
         var sources = await WindowsEventLogSource.GetLogNamesAsync(_logger);
 
-        LogSources.Clear();
-        LogSources.AddRange(sources);
+        LogSources.ReplaceAll(sources);
 
         SelectedLogSource = LogSources.Contains(DefaultLogName) ? DefaultLogName : LogSources.FirstOrDefault();
     }

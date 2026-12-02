@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Globalization;
-using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -47,7 +46,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial SessionFilterOption? SelectedSession { get; set; }
 
-    public AvaloniaList<SessionFilterOption> AvailableSessions { get; } = [SessionFilterOption.AllSessions];
+    public RangeObservableCollection<SessionFilterOption> AvailableSessions { get; } = [SessionFilterOption.AllSessions];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TotalLogs), nameof(ErrorCount), nameof(WarningCount), nameof(InformationCount))]
@@ -127,9 +126,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
             var sessions = await _statisticsService.GetSessionsAsync();
             var previous = SelectedSession;
 
-            AvailableSessions.Clear();
-            AvailableSessions.Add(SessionFilterOption.AllSessions);
-            AvailableSessions.AddRange(sessions.Select(SessionFilterOption.ForSession));
+            AvailableSessions.ReplaceAll([SessionFilterOption.AllSessions, .. sessions.Select(SessionFilterOption.ForSession)]);
 
             // Records compare by value: keep the selection if that session still exists.
             SelectedSession = previous is not null && AvailableSessions.Contains(previous)

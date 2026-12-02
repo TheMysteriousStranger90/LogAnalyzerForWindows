@@ -1,5 +1,6 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome">
 
     <!-- Base Colors -->
     <Style>
@@ -88,6 +89,9 @@
         <Setter Property="Background" Value="{StaticResource DarkBackground}" />
         <Setter Property="TransparencyLevelHint" Value="AcrylicBlur"/>
         <Setter Property="ExtendClientAreaToDecorationsHint" Value="True"/>
+        <!-- Avalonia 12 draws the title bar itself: keep the caption buttons only, as with the system chrome in 11.x
+             (the title text would overlap the tab headers). -->
+        <Setter Property="chrome:WindowDrawnDecorations.TitleBarDecorations" Value="MinimizeButton, MaximizeButton, CloseButton"/>
     </Style>
 
     <!-- ProgressBar Styles -->

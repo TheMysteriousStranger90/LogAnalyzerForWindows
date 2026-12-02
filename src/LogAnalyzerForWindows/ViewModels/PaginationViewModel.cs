@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Data.Common;
-using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LogAnalyzerForWindows.Database.Repositories;
@@ -20,10 +19,10 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
     private int _filterOptionsVersion;
     private bool _suppressPageLoad;
 
-    public AvaloniaList<LogEntry> CurrentPageLogs { get; } = [];
-    public AvaloniaList<int> PageSizes { get; } = [25, 50, 100, 200, 500];
-    public AvaloniaList<string> AvailableSources { get; } = [];
-    public AvaloniaList<int> AvailableEventIds { get; } = [];
+    public RangeObservableCollection<LogEntry> CurrentPageLogs { get; } = [];
+    public RangeObservableCollection<int> PageSizes { get; } = [25, 50, 100, 200, 500];
+    public RangeObservableCollection<string> AvailableSources { get; } = [];
+    public RangeObservableCollection<int> AvailableEventIds { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PageInfo))]
@@ -175,8 +174,7 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
                 return; // A newer load was started while this one was running.
             }
 
-            CurrentPageLogs.Clear();
-            CurrentPageLogs.AddRange(logs);
+            CurrentPageLogs.ReplaceAll(logs);
 
             TotalRecords = totalCount;
             TotalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)PageSize));
@@ -214,12 +212,8 @@ internal sealed partial class PaginationViewModel(ILogRepository repository, ILo
                 return;
             }
 
-            AvailableSources.Clear();
-            AvailableSources.Add(string.Empty);
-            AvailableSources.AddRange(sources);
-
-            AvailableEventIds.Clear();
-            AvailableEventIds.AddRange(eventIds);
+            AvailableSources.ReplaceAll([string.Empty, .. sources]);
+            AvailableEventIds.ReplaceAll(eventIds);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {

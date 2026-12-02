@@ -1,4 +1,4 @@
-<Project>
+﻿<Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
@@ -8,14 +8,15 @@
       Target framework is net10.0 (LTS). Microsoft.*, System.* and EF Core packages must stay on 10.0.x:
       11.x packages require net11.0. Bump them together, to an exact version.
     -->
-    <!-- Avalonia UI Framework (11.3 line; Avalonia 12 is a separate, later migration) -->
-    <PackageVersion Include="Avalonia" Version="11.3.23" />
-    <PackageVersion Include="Avalonia.Desktop" Version="11.3.23" />
-    <PackageVersion Include="Avalonia.Svg.Skia" Version="11.3.0" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="11.3.23" />
-    <PackageVersion Include="Avalonia.Fonts.Inter" Version="11.3.23" />
-    <PackageVersion Include="Avalonia.Diagnostics" Version="11.3.23" />
-    <PackageVersion Include="Avalonia.Controls.DataGrid" Version="11.3.13" />
+    <!-- Avalonia UI Framework (12.x line); bump the Avalonia.* packages together -->
+    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
+    <!-- 12.0.0.13 is the newest Svg build on SkiaSharp 3.x, the line Avalonia.Skia 12 is built on;
+         later builds (Svg.Skia 5.2+) pull SkiaSharp 4.x into the whole app. -->
+    <PackageVersion Include="Svg.Controls.Skia.Avalonia" Version="12.0.0.13" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <PackageVersion Include="LiveChartsCore.SkiaSharpView.Avalonia" Version="2.2.0" />
     <!-- MVVM source generators (MIT) -->
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
