@@ -18,7 +18,8 @@ internal sealed class EmailService : IEmailService
         string recipientEmail,
         string subject,
         string body,
-        string attachmentPath)
+        string attachmentPath,
+        CancellationToken cancellationToken = default)
     {
         var smtp = _settingsService.GetSmtpSettings();
 
@@ -36,9 +37,11 @@ internal sealed class EmailService : IEmailService
                 smtp.Port,
                 smtp.FromEmail,
                 smtp.FromName,
-                smtp.Password);
+                smtp.Password,
+                smtp.UseTls);
 
-            await emailSender.SendEmailAsync(recipientName, recipientEmail, subject, body, attachmentPath)
+            await emailSender
+                .SendEmailAsync(recipientName, recipientEmail, subject, body, attachmentPath, cancellationToken)
                 .ConfigureAwait(false);
             Debug.WriteLine("Email sent successfully.");
         }

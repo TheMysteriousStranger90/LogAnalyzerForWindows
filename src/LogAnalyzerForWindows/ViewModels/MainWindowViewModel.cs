@@ -1,7 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Mail;
-using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Windows.Input;
 using Avalonia.Collections;
@@ -10,7 +9,6 @@ using LogAnalyzerForWindows.Commands;
 using LogAnalyzerForWindows.Database;
 using LogAnalyzerForWindows.Database.Repositories;
 using LogAnalyzerForWindows.Filter;
-using LogAnalyzerForWindows.Formatter;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
 using LogAnalyzerForWindows.Models.Analyzer;
@@ -932,38 +930,17 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
 
             TextBlock = "Email sent successfully.";
         }
-        catch (InvalidOperationException ioEx)
+        catch (InvalidOperationException ex)
         {
-            Debug.WriteLine($"Operation error sending email: {ioEx.Message}");
-            TextBlock = ioEx.Message.Contains("Email service is not configured", StringComparison.Ordinal)
-                ? "Error sending email: Email service is not configured. Please check settings."
-                : $"Error sending email: An operation error occurred ({ioEx.Message})";
+            // Configuration, authentication, TLS and rejected-command errors (see EmailSender).
+            Debug.WriteLine($"Error sending email: {ex.Message}");
+            TextBlock = $"Error sending email: {ex.Message}";
         }
-        catch (SmtpException smtpEx)
+        catch (IOException ex)
         {
-            Debug.WriteLine($"SMTP error sending email: {smtpEx.StatusCode} - {smtpEx.Message}");
-
-            var userMessage = smtpEx.InnerException is SocketException
-                ? "Error sending email: Network connection issue or email server unavailable."
-                : smtpEx.StatusCode switch
-                {
-                    SmtpStatusCode.MailboxUnavailable =>
-                        "Error sending email: Recipient mailbox unavailable or does not exist.",
-                    SmtpStatusCode.ServiceNotAvailable =>
-                        "Error sending email: Email service is temporarily unavailable.",
-                    SmtpStatusCode.ClientNotPermitted or SmtpStatusCode.TransactionFailed =>
-                        "Error sending email: Authentication failed or transaction rejected.",
-                    SmtpStatusCode.MustIssueStartTlsFirst =>
-                        "Error sending email: Secure connection (TLS) required but not established.",
-                    _ => $"SMTP Error: {smtpEx.Message}"
-                };
-
-            TextBlock = userMessage;
-        }
-        catch (IOException fileEx)
-        {
-            Debug.WriteLine($"File error during email preparation: {fileEx.Message}");
-            TextBlock = $"Error preparing email attachment: {fileEx.Message}";
+            // Network, timeout, protocol and attachment errors (see EmailSender).
+            Debug.WriteLine($"IO error sending email: {ex.Message}");
+            TextBlock = $"Error sending email: {ex.Message}";
         }
         finally
         {

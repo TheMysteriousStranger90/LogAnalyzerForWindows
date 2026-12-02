@@ -1,5 +1,7 @@
-﻿using LogAnalyzerForWindows.Formatter;
-using LogAnalyzerForWindows.Formatter.Interfaces;
+﻿using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
 
@@ -7,12 +9,20 @@ namespace LogAnalyzerForWindows.Services;
 
 internal sealed class LogExportService : ILogExportService
 {
-    private static readonly Dictionary<string, Func<ILogFormatter>> FormatterFactories =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["TXT"] = () => new LogFormatter(),
-            ["JSON"] = () => new JsonLogFormatter()
-        };
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        // Keep non-ASCII text (e.g. localized event messages) readable instead of \uXXXX escapes.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private static readonly Dictionary<string, ExportFormat> Formats = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["TXT"] = new ExportFormat("txt", WriteTextAsync),
+        ["JSON"] = new ExportFormat("json", WriteJsonAsync)
+    };
 
     public async Task<string> ExportLogsAsync(
         IEnumerable<LogEntry> logs,
@@ -23,83 +33,93 @@ internal sealed class LogExportService : ILogExportService
         ArgumentNullException.ThrowIfNull(logs);
         ArgumentException.ThrowIfNullOrWhiteSpace(format);
 
-        var logsList = logs as IReadOnlyList<LogEntry> ?? logs.ToList();
-        if (logsList.Count == 0)
-        {
-            throw new InvalidOperationException("No logs to export.");
-        }
-
-        var normalizedFormat = format.ToUpperInvariant();
-        if (!FormatterFactories.TryGetValue(normalizedFormat, out var formatterFactory))
+        if (!Formats.TryGetValue(format, out var exportFormat))
         {
             throw new InvalidOperationException(
                 $"Unknown format: {format}. Supported formats: {GetSupportedFormatsDescription()}");
         }
 
-        return await Task.Run(() =>
+        var sortedLogs = logs.OrderBy(log => log.Timestamp).ToList();
+        if (sortedLogs.Count == 0)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("No logs to export.");
+        }
 
-            var formatter = formatterFactory();
-            var sortedLogs = logsList.OrderBy(log => log.Timestamp);
-            var formattedLines = sortedLogs.Select(log =>
-            {
-                var formattedResult = formatter.Format(log);
-                return formattedResult.ToString() ?? string.Empty;
-            });
+        var filePath = GetExportFilePath(exportFormat.Extension, fileName);
 
-            var content = string.Join(Environment.NewLine, formattedLines);
+        var stream = new FileStream(
+            filePath,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            bufferSize: 64 * 1024,
+            useAsync: true);
+        await using (stream.ConfigureAwait(false))
+        {
+            await exportFormat.WriteAsync(stream, sortedLogs, cancellationToken).ConfigureAwait(false);
+        }
 
-            var filePath = GetExportFilePath(normalizedFormat, fileName);
-
-            var directory = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            File.WriteAllText(filePath, content);
-            return filePath;
-        }, cancellationToken);
+        return filePath;
     }
 
     public string GetSupportedFormatsDescription()
     {
-        return string.Join(", ", FormatterFactories.Keys);
+        return string.Join(", ", Formats.Keys);
     }
 
-    private static string GetExportFilePath(string format, string? customFileName)
+    /// <summary>
+    /// One entry per block, in the same form as the real-time monitoring output.
+    /// </summary>
+    private static async Task WriteTextAsync(Stream stream, IReadOnlyList<LogEntry> logs, CancellationToken cancellationToken)
+    {
+        var writer = new StreamWriter(stream, Utf8NoBom, leaveOpen: true);
+        await using (writer.ConfigureAwait(false))
+        {
+            foreach (var log in logs)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await writer.WriteLineAsync(log.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A single JSON array of entries, so the file can be parsed by any JSON reader.
+    /// </summary>
+    private static Task WriteJsonAsync(Stream stream, IReadOnlyList<LogEntry> logs, CancellationToken cancellationToken)
+    {
+        return JsonSerializer.SerializeAsync(stream, logs, JsonOptions, cancellationToken);
+    }
+
+    private static string GetExportFilePath(string extension, string? customFileName)
     {
         var basePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "AzioEventLogAnalyzer");
 
-        var dateFolder = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var dateFolder = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var targetFolder = Path.Combine(basePath, dateFolder);
-
-        if (!Directory.Exists(targetFolder))
-        {
-            Directory.CreateDirectory(targetFolder);
-        }
+        Directory.CreateDirectory(targetFolder);
 
         string fileName;
-        if (string.IsNullOrEmpty(customFileName))
+        if (string.IsNullOrWhiteSpace(customFileName))
         {
-            var timestamp = DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-            fileName = $"logs_{timestamp}.{format.ToUpperInvariant()}";
+            var timestamp = DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
+            fileName = $"logs_{timestamp}.{extension}";
         }
         else
         {
             var safeFileName = string.Join("_", customFileName.Split(Path.GetInvalidFileNameChars()));
 
-            if (!safeFileName.EndsWith($".{format}", StringComparison.OrdinalIgnoreCase))
-            {
-                safeFileName = $"{safeFileName}.{format.ToUpperInvariant()}";
-            }
-
-            fileName = safeFileName;
+            fileName = safeFileName.EndsWith($".{extension}", StringComparison.OrdinalIgnoreCase)
+                ? safeFileName
+                : $"{safeFileName}.{extension}";
         }
 
         return Path.Combine(targetFolder, fileName);
     }
+
+    private sealed record ExportFormat(
+        string Extension,
+        Func<Stream, IReadOnlyList<LogEntry>, CancellationToken, Task> WriteAsync);
 }
