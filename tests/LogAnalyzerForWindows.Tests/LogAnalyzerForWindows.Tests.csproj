@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Shared build and analyzer settings come from Directory.Build.props; test-specific rules from tests/.editorconfig. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <IsPackable>false</IsPackable>
+        <RootNamespace>LogAnalyzerForWindows.Tests</RootNamespace>
+
+        <!-- The app is published self-contained; the tests only use its assembly. -->
+        <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="xunit.v3" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\LogAnalyzerForWindows\LogAnalyzerForWindows.csproj" />
+    </ItemGroup>
+</Project>

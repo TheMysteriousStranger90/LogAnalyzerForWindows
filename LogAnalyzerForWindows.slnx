@@ -13,4 +13,7 @@
   <Folder Name="/src/">
     <Project Path="src/LogAnalyzerForWindows/LogAnalyzerForWindows.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LogAnalyzerForWindows.Tests/LogAnalyzerForWindows.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -7,8 +7,30 @@ using LogAnalyzerForWindows.Models;
 
 namespace LogAnalyzerForWindows.Services;
 
-internal sealed class LogExportService(TimeProvider timeProvider) : ILogExportService
+/// <summary>
+/// Writes entries to <c>Documents\AzioEventLogAnalyzer\&lt;date&gt;\</c> as TXT or JSON.
+/// </summary>
+internal sealed class LogExportService : ILogExportService
 {
+    private readonly TimeProvider _timeProvider;
+    private readonly string _exportRoot;
+
+    public LogExportService(TimeProvider timeProvider)
+        : this(
+            timeProvider,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AzioEventLogAnalyzer"))
+    {
+    }
+
+    /// <summary>
+    /// For tests: a different export folder. DI only uses public constructors.
+    /// </summary>
+    internal LogExportService(TimeProvider timeProvider, string exportRoot)
+    {
+        _timeProvider = timeProvider;
+        _exportRoot = exportRoot;
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -93,13 +115,9 @@ internal sealed class LogExportService(TimeProvider timeProvider) : ILogExportSe
 
     private string GetExportFilePath(string extension, string? customFileName)
     {
-        var now = timeProvider.GetLocalNow();
-        var basePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "AzioEventLogAnalyzer");
-
+        var now = _timeProvider.GetLocalNow();
         var dateFolder = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var targetFolder = Path.Combine(basePath, dateFolder);
+        var targetFolder = Path.Combine(_exportRoot, dateFolder);
         Directory.CreateDirectory(targetFolder);
 
         string fileName;

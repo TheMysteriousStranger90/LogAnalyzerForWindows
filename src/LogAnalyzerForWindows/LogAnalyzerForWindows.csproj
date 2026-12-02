@@ -19,9 +19,10 @@
         <RootNamespace>LogAnalyzerForWindows</RootNamespace>
 
         <!-- Version Info -->
-        <AssemblyVersion>1.5.0.0</AssemblyVersion>
-        <FileVersion>1.5.0.0</FileVersion>
-        <InformationalVersion>1.5.0</InformationalVersion>
+        <AssemblyVersion>1.6.0.0</AssemblyVersion>
+        <FileVersion>1.6.0.0</FileVersion>
+        <InformationalVersion>1.6.0</InformationalVersion>
+        <Version>1.6.0</Version>
 
         <!-- Product Info -->
         <Product>AzioEventLog Analyzer</Product>
@@ -113,5 +114,9 @@
 
     <ItemGroup>
         <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+    <ItemGroup>
+        <!-- Types are internal; the test project exercises them directly -->
+        <InternalsVisibleTo Include="LogAnalyzerForWindows.Tests" />
     </ItemGroup>
 </Project>
