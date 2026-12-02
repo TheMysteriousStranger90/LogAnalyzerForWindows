@@ -1,6 +1,6 @@
-﻿using System.Collections.Concurrent;
+﻿using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using System.Data.Common;
-using System.Diagnostics;
 using System.Runtime.Versioning;
 using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -37,6 +37,9 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
     private readonly IUiDispatcher _dispatcher;
     private readonly IMessenger _messenger;
     private readonly StatusViewModel _status;
+    private readonly ILoggerFactory _loggerFactory;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger _logger;
 
     // Record ids seen in the current session: the subscription and the history read can overlap.
     private readonly ConcurrentDictionary<long, byte> _seenRecordIds = new();
@@ -59,8 +62,13 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         IElevationService elevationService,
         IUiDispatcher dispatcher,
         IMessenger messenger,
-        StatusViewModel status)
+        StatusViewModel status,
+        ILoggerFactory loggerFactory,
+        TimeProvider timeProvider)
     {
+        _timeProvider = timeProvider;
+        _loggerFactory = loggerFactory;
+        _logger = loggerFactory.CreateLogger<MonitoringViewModel>();
         _monitor = monitor ?? throw new ArgumentNullException(nameof(monitor));
         _logRepository = logRepository ?? throw new ArgumentNullException(nameof(logRepository));
         _statisticsService = statisticsService ?? throw new ArgumentNullException(nameof(statisticsService));
@@ -132,7 +140,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
 
     public async Task LoadLogSourcesAsync()
     {
-        var sources = await WindowsEventLogSource.GetLogNamesAsync();
+        var sources = await WindowsEventLogSource.GetLogNamesAsync(_logger);
 
         LogSources.Clear();
         LogSources.AddRange(sources);
@@ -175,11 +183,15 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         var processingToken = _processingCts.Token;
 
         // Captured per session: a late batch of a stopped session must not use the next session's settings.
-        var sessionId = $"Session_{DateTime.UtcNow:yyyyMMdd_HHmmss}_{logSource}";
+        var sessionId = $"Session_{_timeProvider.GetUtcNow():yyyyMMdd_HHmmss}_{logSource}";
         _currentSessionId = sessionId;
 
         // The level and the period are filtered by the event log service.
-        var reader = new WindowsEventLogSource(logSource, logLevel, period.Duration);
+        var reader = new WindowsEventLogSource(
+            logSource,
+            logLevel,
+            period.Duration,
+            _loggerFactory.CreateLogger<WindowsEventLogSource>());
 
         _onLogsChangedHandler = (_, args) =>
             _ = ProcessNewLogsAsync(args.Logs, logSource, logLevel, sessionId, processingToken);
@@ -249,7 +261,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
                                        or DbException)
         {
-            Debug.WriteLine($"Error saving logs: {ex.Message}");
+            LogExportFailed(_logger, ex);
             _status.Message = $"Error saving logs: {ex.Message}";
         }
         finally
@@ -291,7 +303,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Fire-and-forget boundary: an exception here would otherwise be unobserved.
-            Debug.WriteLine($"Error processing monitored logs: {ex}");
+            LogProcessingFailed(_logger, ex);
         }
     }
 
@@ -349,7 +361,7 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         }
         catch (Exception ex) when (ex is InvalidOperationException or DbException or IOException)
         {
-            Debug.WriteLine($"Error saving logs to database: {ex.Message}");
+            LogDatabaseSaveFailed(_logger, logs.Count, sessionId, ex);
         }
     }
 
@@ -396,4 +408,13 @@ internal sealed partial class MonitoringViewModel : ObservableObject, IDisposabl
         _processingCts?.Dispose();
         _processingCts = null;
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Exporting the monitoring session failed")]
+    private static partial void LogExportFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Processing monitored entries failed")]
+    private static partial void LogProcessingFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Saving {Count} entries of session {SessionId} to the database failed")]
+    private static partial void LogDatabaseSaveFailed(ILogger logger, int count, string sessionId, Exception exception);
 }

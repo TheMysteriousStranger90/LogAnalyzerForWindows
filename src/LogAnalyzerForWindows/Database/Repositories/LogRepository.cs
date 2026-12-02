@@ -4,20 +4,15 @@ using System.Globalization;
 
 namespace LogAnalyzerForWindows.Database.Repositories;
 
-internal sealed class LogRepository : ILogRepository
+internal sealed class LogRepository(IDbContextFactory<LogAnalyzerDbContext> contextFactory, TimeProvider timeProvider)
+    : ILogRepository
 {
-    private readonly IDbContextFactory<LogAnalyzerDbContext> _contextFactory;
-
-    public LogRepository(IDbContextFactory<LogAnalyzerDbContext> contextFactory)
-    {
-        _contextFactory = contextFactory;
-    }
-
     public async Task<int> SaveLogsAsync(IEnumerable<LogEntry> logs, string sessionId)
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
+            var createdAt = timeProvider.GetUtcNow().UtcDateTime;
             var entities = logs.Select(log => new LogEntryEntity
             {
                 RecordId = log.RecordId,
@@ -27,7 +22,7 @@ internal sealed class LogRepository : ILogRepository
                 Message = log.Message,
                 EventId = log.EventId,
                 Source = log.Source,
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = createdAt,
                 SessionId = sessionId
             }).ToList();
 
@@ -47,7 +42,7 @@ internal sealed class LogRepository : ILogRepository
         int? eventIdFilter = null,
         string? sourceFilter = null)
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             var query = context.LogEntries.AsNoTracking();
@@ -79,7 +74,7 @@ internal sealed class LogRepository : ILogRepository
 
     public async Task<List<string>> GetSessionIdsAsync()
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             return await context.LogEntries
@@ -96,7 +91,7 @@ internal sealed class LogRepository : ILogRepository
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
             return await context.LogEntries
@@ -120,7 +115,7 @@ internal sealed class LogRepository : ILogRepository
 
     public async Task<List<string>> GetDistinctSourcesAsync(string? sessionId = null)
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             var query = context.LogEntries.AsNoTracking();
@@ -141,7 +136,7 @@ internal sealed class LogRepository : ILogRepository
 
     public async Task<List<int>> GetDistinctEventIdsAsync(string? sessionId = null, int maxCount = 100)
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             var query = context.LogEntries.AsNoTracking();
@@ -163,7 +158,7 @@ internal sealed class LogRepository : ILogRepository
 
     public async Task<int> DeleteOldLogsAsync(DateTime olderThan)
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             return await context.LogEntries
@@ -175,7 +170,7 @@ internal sealed class LogRepository : ILogRepository
 
     public async Task<int> ClearAllLogsAsync()
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             return await context.LogEntries
@@ -186,7 +181,7 @@ internal sealed class LogRepository : ILogRepository
 
     public async Task<Dictionary<string, int>> GetLogStatisticsAsync(string? sessionId = null)
     {
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             var query = context.LogEntries.AsNoTracking();
@@ -209,7 +204,7 @@ internal sealed class LogRepository : ILogRepository
         DateTime? endDate = null,
         CancellationToken cancellationToken = default)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
             var query = context.LogEntries.AsNoTracking().AsQueryable();
@@ -299,7 +294,7 @@ internal sealed class LogRepository : ILogRepository
         TimeSpan? groupBy = null,
         CancellationToken cancellationToken = default)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
             var query = context.LogEntries.AsNoTracking().AsQueryable();
@@ -369,7 +364,7 @@ internal sealed class LogRepository : ILogRepository
         string? sessionId = null,
         CancellationToken cancellationToken = default)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
             var query = context.LogEntries.AsNoTracking().AsQueryable();
@@ -390,7 +385,7 @@ internal sealed class LogRepository : ILogRepository
         string? sessionId = null,
         CancellationToken cancellationToken = default)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
             var query = context.LogEntries.AsNoTracking().AsQueryable();
@@ -416,7 +411,7 @@ internal sealed class LogRepository : ILogRepository
         string? sessionId = null,
         CancellationToken cancellationToken = default)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (context.ConfigureAwait(false))
         {
             var query = context.LogEntries.AsNoTracking().AsQueryable();
@@ -491,7 +486,7 @@ internal sealed class LogRepository : ILogRepository
         if (string.IsNullOrWhiteSpace(sessionId))
             return 0;
 
-        var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        var context = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
         await using (context)
         {
             return await context.LogEntries

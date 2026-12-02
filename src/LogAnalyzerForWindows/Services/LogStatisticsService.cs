@@ -8,6 +8,7 @@ namespace LogAnalyzerForWindows.Services;
 internal sealed class LogStatisticsService : ILogStatisticsService
 {
     private readonly ILogRepository _repository;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, CacheEntry<LogStatistics>> _statsCache = new();
     private readonly ConcurrentDictionary<string, CacheEntry<List<TimeSeriesPoint>>> _timeSeriesCache = new();
     private readonly ConcurrentDictionary<string, CacheEntry<List<(string, int)>>> _sourcesCache = new();
@@ -16,8 +17,9 @@ internal sealed class LogStatisticsService : ILogStatisticsService
 
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(1);
 
-    public LogStatisticsService(ILogRepository repository)
+    public LogStatisticsService(ILogRepository repository, TimeProvider timeProvider)
     {
+        _timeProvider = timeProvider;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
     }
 
@@ -136,9 +138,9 @@ internal sealed class LogStatisticsService : ILogStatisticsService
         }
     }
 
-    private static bool TryGetFromCache<T>(ConcurrentDictionary<string, CacheEntry<T>> cache, string key, out T? value)
+    private bool TryGetFromCache<T>(ConcurrentDictionary<string, CacheEntry<T>> cache, string key, out T? value)
     {
-        if (cache.TryGetValue(key, out var entry) && !entry.IsExpired)
+        if (cache.TryGetValue(key, out var entry) && !entry.IsExpiredAt(_timeProvider.GetUtcNow()))
         {
             value = entry.Value;
             return true;
@@ -148,18 +150,18 @@ internal sealed class LogStatisticsService : ILogStatisticsService
         return false;
     }
 
-    private static void AddToCache<T>(ConcurrentDictionary<string, CacheEntry<T>> cache, string key, T value)
+    private void AddToCache<T>(ConcurrentDictionary<string, CacheEntry<T>> cache, string key, T value)
     {
-        cache[key] = new CacheEntry<T>(value, DateTime.UtcNow.Add(CacheDuration));
+        cache[key] = new CacheEntry<T>(value, _timeProvider.GetUtcNow().Add(CacheDuration));
     }
 
     private sealed class CacheEntry<T>
     {
         public T Value { get; }
-        public DateTime ExpiresAt { get; }
-        public bool IsExpired => DateTime.UtcNow >= ExpiresAt;
+        public DateTimeOffset ExpiresAt { get; }
+        public bool IsExpiredAt(DateTimeOffset now) => now >= ExpiresAt;
 
-        public CacheEntry(T value, DateTime expiresAt)
+        public CacheEntry(T value, DateTimeOffset expiresAt)
         {
             Value = value;
             ExpiresAt = expiresAt;

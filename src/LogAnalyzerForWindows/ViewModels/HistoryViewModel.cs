@@ -1,5 +1,5 @@
-﻿using System.Data.Common;
-using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
+using System.Data.Common;
 using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -23,6 +23,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     private readonly IDialogService _dialogService;
     private readonly IMessenger _messenger;
     private readonly StatusViewModel _status;
+    private readonly ILogger _logger;
 
     public HistoryViewModel(
         ILogRepository logRepository,
@@ -31,8 +32,10 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         IDialogService dialogService,
         IMessenger messenger,
         StatusViewModel status,
-        PaginationViewModel pagination)
+        PaginationViewModel pagination,
+        ILogger<HistoryViewModel> logger)
     {
+        _logger = logger;
         _logRepository = logRepository;
         _statisticsService = statisticsService;
         _exportService = exportService;
@@ -95,7 +98,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Error checking database records: {ex.Message}");
+            LogOperationFailed(_logger, "checking database records", ex);
             HasDatabaseRecords = false;
         }
     }
@@ -122,7 +125,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Error loading sessions: {ex.Message}");
+            LogOperationFailed(_logger, "loading sessions", ex);
             _status.Message = $"Error loading sessions: {ex.Message}";
         }
     }
@@ -159,7 +162,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
                                        or DbException)
         {
-            Debug.WriteLine($"Error exporting session logs: {ex.Message}");
+            LogOperationFailed(_logger, "exporting a session", ex);
             _status.Message = $"Error exporting logs: {ex.Message}";
         }
         finally
@@ -209,7 +212,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Error deleting session: {ex.Message}");
+            LogOperationFailed(_logger, "deleting a session", ex);
             _status.Message = $"Error deleting session: {ex.Message}";
         }
         finally
@@ -253,7 +256,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Error clearing history: {ex.Message}");
+            LogOperationFailed(_logger, "clearing the history", ex);
             _status.Message = $"Error clearing history: {ex.Message}";
         }
         finally
@@ -263,4 +266,7 @@ internal sealed partial class HistoryViewModel : ObservableObject, IDisposable, 
     }
 
     public void Dispose() => _messenger.UnregisterAll(this);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "History: {Operation} failed")]
+    private static partial void LogOperationFailed(ILogger logger, string operation, Exception exception);
 }

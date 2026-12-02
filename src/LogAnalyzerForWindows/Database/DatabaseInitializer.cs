@@ -1,11 +1,13 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace LogAnalyzerForWindows.Database;
 
-internal sealed class DatabaseInitializer(IDbContextFactory<LogAnalyzerDbContext> contextFactory) : IDatabaseInitializer
+internal sealed partial class DatabaseInitializer(
+    IDbContextFactory<LogAnalyzerDbContext> contextFactory,
+    ILogger<DatabaseInitializer> logger) : IDatabaseInitializer
 {
     /// <summary>
     /// The migration whose schema matches databases created by <c>EnsureCreated</c> in versions before migrations were used.
@@ -42,7 +44,7 @@ internal sealed class DatabaseInitializer(IDbContextFactory<LogAnalyzerDbContext
         }
     }
 
-    private static async Task BaselineLegacyDatabaseAsync(LogAnalyzerDbContext context, CancellationToken cancellationToken)
+    private async Task BaselineLegacyDatabaseAsync(LogAnalyzerDbContext context, CancellationToken cancellationToken)
     {
         var historyRepository = context.GetService<IHistoryRepository>();
 
@@ -57,7 +59,7 @@ internal sealed class DatabaseInitializer(IDbContextFactory<LogAnalyzerDbContext
             return;
         }
 
-        Debug.WriteLine("Legacy database without migrations history found. Baselining it to the Initial migration.");
+        LogBaseliningLegacyDatabase(logger, LegacyBaselineMigrationId);
 
         var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
@@ -92,4 +94,8 @@ internal sealed class DatabaseInitializer(IDbContextFactory<LogAnalyzerDbContext
 
         return count > 0;
     }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Database without migrations history found; baselining it to migration {MigrationId}")]
+    private static partial void LogBaseliningLegacyDatabase(ILogger logger, string migrationId);
 }

@@ -1,16 +1,20 @@
-﻿using System.Diagnostics;
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using LogAnalyzerForWindows.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace LogAnalyzerForWindows.Services;
 
-internal sealed class TrayIconService : ITrayIconService, IDisposable
+/// <remarks>Used from the UI thread; public members post their work to it.</remarks>
+internal sealed partial class TrayIconService(ILogger<TrayIconService> logger) : ITrayIconService, IDisposable
 {
+    // The icon is an AvaloniaResource of this assembly (AssemblyName = AzioEventLogAnalyzer).
+    private static readonly Uri IconUri = new("avares://AzioEventLogAnalyzer/Assets/icon.ico");
+
     private TrayIcon? _trayIcon;
-    private NativeMenu? _trayMenu;
     private Window? _mainWindow;
     private bool _isInitialized;
     private bool _disposed;
@@ -64,13 +68,9 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
         {
             CreateTrayIcon();
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {
-            Debug.WriteLine($"Failed to initialize tray icon (invalid operation): {ex.Message}");
-        }
-        catch (NotSupportedException ex)
-        {
-            Debug.WriteLine($"Failed to initialize tray icon (not supported): {ex.Message}");
+            LogTrayIconFailed(logger, ex);
         }
     }
 
@@ -78,26 +78,25 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
     {
         if (_trayIcon is not null) return;
 
-        _trayMenu = new NativeMenu();
+        var menu = new NativeMenu();
 
         var showMenuItem = new NativeMenuItem("Show Log Analyzer");
         showMenuItem.Click += (_, _) => ShowWindow();
-        _trayMenu.Add(showMenuItem);
+        menu.Add(showMenuItem);
 
-        _trayMenu.Add(new NativeMenuItemSeparator());
+        menu.Add(new NativeMenuItemSeparator());
 
         var exitMenuItem = new NativeMenuItem("Exit");
         exitMenuItem.Click += (_, _) => ExitApplication();
-        _trayMenu.Add(exitMenuItem);
+        menu.Add(exitMenuItem);
 
         _trayIcon = new TrayIcon
         {
             ToolTipText = "Log Analyzer for Windows",
-            Menu = _trayMenu,
-            IsVisible = false
+            Menu = menu,
+            IsVisible = false,
+            Icon = LoadIcon()
         };
-
-        LoadTrayIconImage();
 
         _trayIcon.Clicked += OnTrayIconClicked;
 
@@ -106,7 +105,7 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
             var icons = TrayIcon.GetIcons(Application.Current);
             if (icons is null)
             {
-                TrayIcon.SetIcons(Application.Current, new TrayIcons { _trayIcon });
+                TrayIcon.SetIcons(Application.Current, [_trayIcon]);
             }
             else if (!icons.Contains(_trayIcon))
             {
@@ -114,108 +113,46 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
             }
         }
 
-        Debug.WriteLine("TrayIcon created successfully");
+        LogTrayIconCreated(logger);
     }
 
-    private void LoadTrayIconImage()
+    private WindowIcon? LoadIcon()
     {
-        if (_trayIcon is null) return;
-
         try
         {
-            var possiblePaths = new[]
-            {
-                Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "icon.ico"),
-                Path.Combine(Environment.CurrentDirectory, "Assets", "icon.ico")
-            };
-
-            foreach (var iconPath in possiblePaths)
-            {
-                if (File.Exists(iconPath))
-                {
-                    _trayIcon.Icon = new WindowIcon(iconPath);
-                    Debug.WriteLine($"Tray icon loaded from: {iconPath}");
-                    return;
-                }
-            }
-
-            try
-            {
-                var uri = new Uri("avares://LogAnalyzerForWindows/Assets/icon.ico");
-                using var stream = Avalonia.Platform.AssetLoader.Open(uri);
-                if (stream is not null)
-                {
-                    // For WindowIcon we need a file path, so save to temp
-                    var tempPath = Path.Combine(Path.GetTempPath(), "LogAnalyzer_icon.ico");
-                    using var fileStream = File.Create(tempPath);
-                    stream.CopyTo(fileStream);
-                    fileStream.Close();
-                    _trayIcon.Icon = new WindowIcon(tempPath);
-                    Debug.WriteLine($"Tray icon loaded from embedded resource to: {tempPath}");
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to load embedded icon: {ex.Message}");
-            }
-
-            Debug.WriteLine("Warning: Could not find tray icon file");
+            using var stream = AssetLoader.Open(IconUri);
+            return new WindowIcon(stream);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is FileNotFoundException or IOException or ArgumentException)
         {
-            Debug.WriteLine($"Failed to load tray icon (IO error): {ex.Message}");
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            Debug.WriteLine($"Failed to load tray icon (access denied): {ex.Message}");
-        }
-        catch (ArgumentException ex)
-        {
-            Debug.WriteLine($"Failed to load tray icon (invalid path): {ex.Message}");
-        }
-        catch (NotSupportedException ex)
-        {
-            Debug.WriteLine($"Failed to load tray icon (not supported): {ex.Message}");
+            // The tray icon still works, Windows shows a default image.
+            LogTrayIconImageFailed(logger, IconUri, ex);
+            return null;
         }
     }
 
-    private void OnTrayIconClicked(object? sender, EventArgs e)
-    {
-        ShowWindow();
-    }
+    private void OnTrayIconClicked(object? sender, EventArgs e) => ShowWindow();
 
     public void ShowTrayIcon()
     {
-        if (_trayIcon is null)
-        {
-            Debug.WriteLine("ShowTrayIcon called but tray icon not yet created");
-            return;
-        }
-
         Dispatcher.UIThread.Post(() =>
         {
             if (_trayIcon is not null)
             {
                 _trayIcon.IsVisible = true;
-                Debug.WriteLine("Tray icon shown");
             }
         });
     }
 
     public void HideTrayIcon()
     {
-        if (_trayIcon is not null)
+        Dispatcher.UIThread.Post(() =>
         {
-            Dispatcher.UIThread.Post(() =>
+            if (_trayIcon is not null)
             {
-                if (_trayIcon is not null)
-                {
-                    _trayIcon.IsVisible = false;
-                }
-            });
-        }
+                _trayIcon.IsVisible = false;
+            }
+        });
     }
 
     public void MinimizeToTray()
@@ -224,8 +161,8 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
 
         if (_trayIcon is null)
         {
+            // The window has not opened yet; minimize as soon as the tray icon exists.
             _pendingMinimizeToTray = true;
-            Debug.WriteLine("MinimizeToTray deferred - tray icon not ready");
             return;
         }
 
@@ -241,24 +178,11 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
             ShowTrayIcon();
             _mainWindow.ShowInTaskbar = false;
             _mainWindow.Hide();
-            Debug.WriteLine("Window minimized to tray");
+            LogMinimizedToTray(logger);
         }, DispatcherPriority.Background);
     }
 
-    public void RestoreFromTray()
-    {
-        if (_mainWindow is null) return;
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            _mainWindow.ShowInTaskbar = true;
-            _mainWindow.Show();
-            _mainWindow.WindowState = WindowState.Normal;
-            _mainWindow.Activate();
-            HideTrayIcon();
-            Debug.WriteLine("Window restored from tray");
-        });
-    }
+    public void RestoreFromTray() => ShowWindow();
 
     public void ShowWindow()
     {
@@ -273,7 +197,6 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
             _mainWindow.Focus();
             HideTrayIcon();
             ShowWindowRequested?.Invoke();
-            Debug.WriteLine("Window shown");
         });
     }
 
@@ -293,16 +216,13 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
 
     public void UpdateToolTip(string text)
     {
-        if (_trayIcon is not null)
+        Dispatcher.UIThread.Post(() =>
         {
-            Dispatcher.UIThread.Post(() =>
+            if (_trayIcon is not null)
             {
-                if (_trayIcon is not null)
-                {
-                    _trayIcon.ToolTipText = text;
-                }
-            });
-        }
+                _trayIcon.ToolTipText = text;
+            }
+        });
     }
 
     public void Dispose()
@@ -322,8 +242,19 @@ internal sealed class TrayIconService : ITrayIconService, IDisposable
         }
 
         _trayIcon = null;
-        _trayMenu = null;
         _mainWindow = null;
         _disposed = true;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The tray icon could not be created")]
+    private static partial void LogTrayIconFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The tray icon image {IconUri} could not be loaded")]
+    private static partial void LogTrayIconImageFailed(ILogger logger, Uri iconUri, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Tray icon created")]
+    private static partial void LogTrayIconCreated(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Window minimized to the tray")]
+    private static partial void LogMinimizedToTray(ILogger logger);
 }

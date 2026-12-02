@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using Microsoft.Extensions.Logging;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Principal;
@@ -7,7 +8,7 @@ using LogAnalyzerForWindows.Interfaces;
 namespace LogAnalyzerForWindows.Services;
 
 [SupportedOSPlatform("windows")]
-internal sealed class ElevationService : IElevationService
+internal sealed partial class ElevationService(ILogger<ElevationService> logger) : IElevationService
 {
     /// <summary>
     /// Passed to the elevated instance so it waits for this instance to release the single-instance mutex.
@@ -58,16 +59,22 @@ internal sealed class ElevationService : IElevationService
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
         {
-            Debug.WriteLine("Elevation was cancelled in the UAC prompt.");
+            LogElevationCancelled(logger);
             return false;
         }
         catch (Win32Exception ex)
         {
-            Debug.WriteLine($"Failed to restart elevated: {ex.Message}");
+            LogElevationFailed(logger, ex);
             return false;
         }
 
         ElevatedInstanceStarted?.Invoke(this, EventArgs.Empty);
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Elevation was cancelled in the UAC prompt")]
+    private static partial void LogElevationCancelled(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to restart elevated")]
+    private static partial void LogElevationFailed(ILogger logger, Exception exception);
 }

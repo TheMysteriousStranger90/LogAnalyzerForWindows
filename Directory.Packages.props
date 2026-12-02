@@ -24,6 +24,12 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <!-- Dependency Injection -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <!-- Logging: MEL abstractions + Serilog rolling file sink (Apache-2.0).
+         Serilog.Extensions.Logging stays on 10.x: 11.x depends on Microsoft.Extensions.Logging 11 (net11). -->
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
+    <PackageVersion Include="Serilog" Version="4.4.1" />
+    <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <!-- Email (4.x line; 5.0 is a major upgrade evaluated separately) -->
     <PackageVersion Include="MailKit" Version="4.18.2" />
     <PackageVersion Include="MimeKit" Version="4.18.2" />

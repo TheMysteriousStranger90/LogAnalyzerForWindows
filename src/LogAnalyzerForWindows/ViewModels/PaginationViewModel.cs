@@ -1,5 +1,5 @@
-﻿using System.Data.Common;
-using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
+using System.Data.Common;
 using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,7 +12,8 @@ namespace LogAnalyzerForWindows.ViewModels;
 /// All members are used from the UI thread. Every user action starts exactly one load;
 /// a response that arrives after a newer load was started is discarded, so pages never appear out of order.
 /// </remarks>
-internal sealed partial class PaginationViewModel(ILogRepository repository) : ObservableObject
+internal sealed partial class PaginationViewModel(ILogRepository repository, ILogger<PaginationViewModel> logger)
+    : ObservableObject
 {
     private string? _sessionId;
     private int _loadVersion;
@@ -188,7 +189,7 @@ internal sealed partial class PaginationViewModel(ILogRepository repository) : O
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Error while loading logs: {ex.Message}");
+            LogLoadFailed(logger, ex);
         }
         finally
         {
@@ -222,7 +223,13 @@ internal sealed partial class PaginationViewModel(ILogRepository repository) : O
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or DbException)
         {
-            Debug.WriteLine($"Error while loading filter options: {ex.Message}");
+            LogFilterOptionsFailed(logger, ex);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loading a page of entries failed")]
+    private static partial void LogLoadFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loading filter options failed")]
+    private static partial void LogFilterOptionsFailed(ILogger logger, Exception exception);
 }

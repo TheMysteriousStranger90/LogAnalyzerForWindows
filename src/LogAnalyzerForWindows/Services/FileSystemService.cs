@@ -4,7 +4,7 @@ using LogAnalyzerForWindows.Interfaces;
 
 namespace LogAnalyzerForWindows.Services;
 
-internal sealed class FileSystemService : IFileSystemService
+internal sealed class FileSystemService(TimeProvider timeProvider) : IFileSystemService
 {
     public void OpenFolder(string path, Action<string> callback)
     {
@@ -75,7 +75,7 @@ internal sealed class FileSystemService : IFileSystemService
                 return;
             }
 
-            string zipFileName = $"{latestFolder.Name}_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+            string zipFileName = $"{latestFolder.Name}_{timeProvider.GetLocalNow():yyyyMMdd_HHmmss}.zip";
             string zipFilePath = Path.Combine(path, zipFileName);
 
             if (File.Exists(zipFilePath))

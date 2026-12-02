@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
 using System.Net.Mail;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -23,13 +23,16 @@ internal sealed partial class ExportViewModel : ObservableObject, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly StatusViewModel _status;
     private readonly FileSystemWatcher? _folderWatcher;
+    private readonly ILogger _logger;
 
     public ExportViewModel(
         IFileSystemService fileSystemService,
         IEmailService emailService,
         IUiDispatcher dispatcher,
-        StatusViewModel status)
+        StatusViewModel status,
+        ILogger<ExportViewModel> logger)
     {
+        _logger = logger;
         _fileSystemService = fileSystemService;
         _emailService = emailService;
         _dispatcher = dispatcher;
@@ -72,7 +75,7 @@ internal sealed partial class ExportViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is IOException or PlatformNotSupportedException or ArgumentException)
         {
-            Debug.WriteLine($"Failed to enable FileSystemWatcher: {ex.Message}");
+            LogWatcherFailed(_logger, ex);
             watcher.Dispose();
             return null;
         }
@@ -126,7 +129,7 @@ internal sealed partial class ExportViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            Debug.WriteLine($"Cannot check for zip files: {ex.Message}");
+            LogZipCheckFailed(_logger, ex);
             return false;
         }
     }
@@ -173,7 +176,6 @@ internal sealed partial class ExportViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // Configuration, authentication, TLS, network, timeout and attachment errors (see EmailSender).
-            Debug.WriteLine($"Error sending email: {ex.Message}");
             _status.Message = $"Error sending email: {ex.Message}";
         }
         finally
@@ -192,4 +194,10 @@ internal sealed partial class ExportViewModel : ObservableObject, IDisposable
         _folderWatcher.Renamed -= OnLogFolderChanged;
         _folderWatcher.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Watching the log folder failed; folder buttons will not refresh by themselves")]
+    private static partial void LogWatcherFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Checking for archives failed")]
+    private static partial void LogZipCheckFailed(ILogger logger, Exception exception);
 }

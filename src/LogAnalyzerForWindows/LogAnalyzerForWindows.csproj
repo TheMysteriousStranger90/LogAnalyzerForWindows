@@ -90,6 +90,10 @@
         </PackageReference>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+        <PackageReference Include="Microsoft.Extensions.Logging" />
+        <PackageReference Include="Serilog" />
+        <PackageReference Include="Serilog.Extensions.Logging" />
+        <PackageReference Include="Serilog.Sinks.File" />
         <PackageReference Include="MimeKit" />
         <PackageReference Include="System.Diagnostics.EventLog" />
         <PackageReference Include="System.Security.Cryptography.ProtectedData" />

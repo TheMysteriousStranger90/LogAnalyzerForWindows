@@ -1,11 +1,11 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
 using System.Threading.Channels;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models.Reader.Interfaces;
 
 namespace LogAnalyzerForWindows.Models;
 
-internal sealed class LogMonitor : ILogMonitor, IDisposable
+internal sealed partial class LogMonitor(ILogger<LogMonitor> logger) : ILogMonitor, IDisposable
 {
     private const int ChannelCapacity = 100;
 
@@ -85,7 +85,7 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
         catch (Exception ex)
         {
             // E.g. access denied to the log, or the log does not exist.
-            Debug.WriteLine($"Monitoring session failed: {ex.GetType().Name}: {ex.Message}");
+            LogSessionFailed(logger, ex);
             MonitoringFailed?.Invoke(this, new MonitoringFailedEventArgs(ex.Message));
         }
         finally
@@ -144,7 +144,7 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"Error in LogsChanged handler: {ex.GetType().Name}: {ex.Message}");
+                    LogHandlerFailed(logger, ex);
                 }
             }
         }
@@ -164,6 +164,12 @@ internal sealed class LogMonitor : ILogMonitor, IDisposable
             _cts?.Cancel();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Monitoring session failed")]
+    private static partial void LogSessionFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A LogsChanged handler failed")]
+    private static partial void LogHandlerFailed(ILogger logger, Exception exception);
 }
 
 internal sealed class LogsChangedEventArgs : EventArgs

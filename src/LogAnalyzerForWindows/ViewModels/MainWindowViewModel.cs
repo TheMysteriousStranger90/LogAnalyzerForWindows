@@ -1,5 +1,5 @@
-﻿using System.Data.Common;
-using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
+using System.Data.Common;
 using System.Runtime.Versioning;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -22,7 +22,8 @@ internal sealed partial class MainWindowViewModel(
     IDatabaseInitializer databaseInitializer,
     IElevationService elevationService,
     IDialogService dialogService,
-    Func<SettingsViewModel> settingsViewModelFactory) : ObservableObject
+    Func<SettingsViewModel> settingsViewModelFactory,
+    ILogger<MainWindowViewModel> logger) : ObservableObject
 {
     public StatusViewModel Status { get; } = status;
     public MonitoringViewModel Monitoring { get; } = monitoring;
@@ -66,7 +67,7 @@ internal sealed partial class MainWindowViewModel(
         }
         catch (Exception ex) when (ex is DbException or InvalidOperationException or IOException)
         {
-            Debug.WriteLine($"Initialization error: {ex}");
+            LogInitializationFailed(logger, ex);
             Status.Message = $"Initialization failed: {ex.Message}";
         }
         finally
@@ -91,4 +92,7 @@ internal sealed partial class MainWindowViewModel(
             Status.Message = "Restart as administrator was cancelled.";
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Initialization failed")]
+    private static partial void LogInitializationFailed(ILogger logger, Exception exception);
 }

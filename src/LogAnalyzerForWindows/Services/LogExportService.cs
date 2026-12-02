@@ -7,7 +7,7 @@ using LogAnalyzerForWindows.Models;
 
 namespace LogAnalyzerForWindows.Services;
 
-internal sealed class LogExportService : ILogExportService
+internal sealed class LogExportService(TimeProvider timeProvider) : ILogExportService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -91,20 +91,21 @@ internal sealed class LogExportService : ILogExportService
         return JsonSerializer.SerializeAsync(stream, logs, JsonOptions, cancellationToken);
     }
 
-    private static string GetExportFilePath(string extension, string? customFileName)
+    private string GetExportFilePath(string extension, string? customFileName)
     {
+        var now = timeProvider.GetLocalNow();
         var basePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "AzioEventLogAnalyzer");
 
-        var dateFolder = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var dateFolder = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var targetFolder = Path.Combine(basePath, dateFolder);
         Directory.CreateDirectory(targetFolder);
 
         string fileName;
         if (string.IsNullOrWhiteSpace(customFileName))
         {
-            var timestamp = DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
+            var timestamp = now.ToString("HHmmss", CultureInfo.InvariantCulture);
             fileName = $"logs_{timestamp}.{extension}";
         }
         else

@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,7 +8,7 @@ using LogAnalyzerForWindows.Models;
 
 namespace LogAnalyzerForWindows.Services;
 
-internal sealed class SettingsService : ISettingsService
+internal sealed partial class SettingsService : ISettingsService
 {
     private const string SettingsFileName = "settings.json";
     private const string TaskName = "AzioEventLogAnalyzer";
@@ -19,10 +20,12 @@ internal sealed class SettingsService : ISettingsService
 
     private readonly string _settingsFilePath;
     private readonly byte[] _encryptionKey;
+    private readonly ILogger _logger;
     private AppSettings _cachedSettings = new();
 
-    public SettingsService()
+    public SettingsService(ILogger<SettingsService> logger)
     {
+        _logger = logger;
         var appFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "AzioEventLogAnalyzer");
@@ -66,7 +69,7 @@ internal sealed class SettingsService : ISettingsService
         }
         catch (IOException ex)
         {
-            Debug.WriteLine($"Error saving settings: {ex.Message}");
+            LogSaveFailed(_logger, ex);
             throw;
         }
     }
@@ -111,12 +114,12 @@ internal sealed class SettingsService : ISettingsService
         }
         catch (JsonException ex)
         {
-            Debug.WriteLine($"Error parsing settings file: {ex.Message}");
+            LogLoadFailed(_logger, ex);
             _cachedSettings = new AppSettings();
         }
         catch (IOException ex)
         {
-            Debug.WriteLine($"Error reading settings file: {ex.Message}");
+            LogLoadFailed(_logger, ex);
             _cachedSettings = new AppSettings();
         }
     }
@@ -126,7 +129,7 @@ internal sealed class SettingsService : ISettingsService
         _cachedSettings.General.AutoStartWithWindows = CheckScheduledTaskExists();
     }
 
-    private static bool CheckScheduledTaskExists()
+    private bool CheckScheduledTaskExists()
     {
         try
         {
@@ -148,12 +151,12 @@ internal sealed class SettingsService : ISettingsService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Error checking scheduled task: {ex.Message}");
+            LogAutoStartCheckFailed(_logger, ex);
             return false;
         }
     }
 
-    private static async Task UpdateAutoStartTaskAsync(bool enable)
+    private async Task UpdateAutoStartTaskAsync(bool enable)
     {
         try
         {
@@ -168,12 +171,12 @@ internal sealed class SettingsService : ISettingsService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Error updating auto-start task: {ex.Message}");
+            LogAutoStartUpdateFailed(_logger, ex);
             throw new InvalidOperationException($"Failed to update auto-start: {ex.Message}", ex);
         }
     }
 
-    private static async Task CreateScheduledTaskAsync()
+    private async Task CreateScheduledTaskAsync()
     {
         var exePath = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exePath))
@@ -191,24 +194,24 @@ internal sealed class SettingsService : ISettingsService
                         "/DELAY 0000:30";
 
         await RunSchtasksAsync(arguments).ConfigureAwait(false);
-        Debug.WriteLine($"Scheduled task '{TaskName}' created successfully");
+        LogAutoStartTaskCreated(_logger, TaskName);
     }
 
-    private static async Task DeleteScheduledTaskAsync()
+    private async Task DeleteScheduledTaskAsync()
     {
         var arguments = $"/Delete /TN \"{TaskName}\" /F";
 
         try
         {
             await RunSchtasksAsync(arguments).ConfigureAwait(false);
-            Debug.WriteLine($"Scheduled task '{TaskName}' deleted");
+            LogAutoStartTaskDeleted(_logger, TaskName);
         }
         catch
         {
         }
     }
 
-    private static async Task RunSchtasksAsync(string arguments)
+    private async Task RunSchtasksAsync(string arguments)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -233,8 +236,7 @@ internal sealed class SettingsService : ISettingsService
 
         if (process.ExitCode != 0)
         {
-            Debug.WriteLine($"schtasks output: {output}");
-            Debug.WriteLine($"schtasks error: {error}");
+            LogSchtasksFailed(_logger, process.ExitCode, output, error);
 
             if (process.ExitCode == 1 && arguments.Contains("/Delete", StringComparison.Ordinal))
             {
@@ -261,7 +263,7 @@ internal sealed class SettingsService : ISettingsService
         }
         catch (CryptographicException ex)
         {
-            Debug.WriteLine($"Encryption failed: {ex.Message}");
+            LogPasswordProtectionFailed(_logger, ex);
             return string.Empty;
         }
     }
@@ -282,13 +284,38 @@ internal sealed class SettingsService : ISettingsService
         }
         catch (FormatException ex)
         {
-            Debug.WriteLine($"Invalid encrypted password format: {ex.Message}");
+            LogPasswordProtectionFailed(_logger, ex);
             return string.Empty;
         }
         catch (CryptographicException ex)
         {
-            Debug.WriteLine($"Decryption failed: {ex.Message}");
+            LogPasswordProtectionFailed(_logger, ex);
             return string.Empty;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Saving settings failed")]
+    private static partial void LogSaveFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reading settings failed; using defaults")]
+    private static partial void LogLoadFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Checking the auto-start task failed")]
+    private static partial void LogAutoStartCheckFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Updating the auto-start task failed")]
+    private static partial void LogAutoStartUpdateFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Auto-start task {TaskName} created")]
+    private static partial void LogAutoStartTaskCreated(ILogger logger, string taskName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Auto-start task {TaskName} deleted")]
+    private static partial void LogAutoStartTaskDeleted(ILogger logger, string taskName);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "schtasks exited with {ExitCode}. Output: {Output} Error: {Error}")]
+    private static partial void LogSchtasksFailed(ILogger logger, int exitCode, string output, string error);
+
+    // Never log the password itself.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Protecting or unprotecting the SMTP password failed")]
+    private static partial void LogPasswordProtectionFailed(ILogger logger, Exception exception);
 }

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
 using System.Globalization;
 using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -23,11 +23,16 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
 {
     private readonly ILogStatisticsService _statisticsService;
     private readonly IMessenger _messenger;
+    private readonly ILogger _logger;
     private CancellationTokenSource? _loadingCts;
     private bool _disposed;
 
-    public DashboardViewModel(ILogStatisticsService statisticsService, IMessenger messenger)
+    public DashboardViewModel(
+        ILogStatisticsService statisticsService,
+        IMessenger messenger,
+        ILogger<DashboardViewModel> logger)
     {
+        _logger = logger;
         _statisticsService = statisticsService ?? throw new ArgumentNullException(nameof(statisticsService));
         _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
 
@@ -133,7 +138,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Data.Common.DbException)
         {
-            Debug.WriteLine($"Error loading sessions: {ex.Message}");
+            LogLoadSessionsFailed(_logger, ex);
         }
     }
 
@@ -176,7 +181,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Data.Common.DbException)
         {
-            Debug.WriteLine($"Error loading dashboard: {ex.Message}");
+            LogLoadDashboardFailed(_logger, ex);
             StatusMessage = $"Error: {ex.Message}";
         }
         finally
@@ -411,4 +416,10 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
         _loadingCts?.Dispose();
         _loadingCts = null;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loading dashboard sessions failed")]
+    private static partial void LogLoadSessionsFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loading dashboard data failed")]
+    private static partial void LogLoadDashboardFailed(ILogger logger, Exception exception);
 }

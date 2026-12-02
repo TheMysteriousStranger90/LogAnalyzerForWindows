@@ -2,6 +2,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using LogAnalyzerForWindows.Database;
 using LogAnalyzerForWindows.Database.Repositories;
@@ -12,10 +13,12 @@ using LogAnalyzerForWindows.ViewModels;
 using LogAnalyzerForWindows.Views;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Serilog;
 
 namespace LogAnalyzerForWindows;
 
-internal sealed class App : Application
+internal sealed partial class App : Application
 {
     private IServiceProvider? _serviceProvider;
     private bool _isShuttingDown;
@@ -30,6 +33,18 @@ internal sealed class App : Application
         var services = new ServiceCollection();
         ConfigureServices(services);
         _serviceProvider = services.BuildServiceProvider();
+
+        var logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+        var status = _serviceProvider.GetRequiredService<StatusViewModel>();
+
+        // An exception that escapes a UI handler or an async command is logged and reported instead of ending the app.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            LogUnhandledUiException(logger, e.Exception);
+            status.IsBusy = false;
+            status.Message = $"Unexpected error: {e.Exception.Message} (details in {AppLogging.LogDirectory})";
+            e.Handled = true;
+        };
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -105,6 +120,10 @@ internal sealed class App : Application
 
     private static void ConfigureServices(IServiceCollection services)
     {
+        // Serilog's static logger is created in Program.Main and flushed there on exit.
+        services.AddLogging(builder => builder.ClearProviders().AddSerilog(dispose: false));
+        services.AddSingleton(TimeProvider.System);
+
         services.AddDbContextFactory<LogAnalyzerDbContext>(options =>
         {
             options.UseSqlite(DbContextConfig.ConnectionString);
@@ -161,4 +180,7 @@ internal sealed class App : Application
             _serviceProvider = null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Unhandled exception on the UI thread")]
+    private static partial void LogUnhandledUiException(Microsoft.Extensions.Logging.ILogger logger, Exception exception);
 }

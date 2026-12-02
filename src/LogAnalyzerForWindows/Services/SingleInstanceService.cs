@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -31,12 +32,14 @@ internal sealed partial class SingleInstanceService : IDisposable
     private readonly CancellationTokenSource _listenerCts = new();
     private readonly SecurityIdentifier _userSid;
     private readonly string _pipeName;
+    private readonly ILogger _logger;
     private Mutex? _mutex;
     private bool _ownsMutex;
     private bool _disposed;
 
-    public SingleInstanceService()
+    public SingleInstanceService(ILogger<SingleInstanceService> logger)
     {
+        _logger = logger;
         using var identity = WindowsIdentity.GetCurrent();
         _userSid = identity.User ?? throw new InvalidOperationException("Cannot determine the current user.");
 
@@ -85,12 +88,12 @@ internal sealed partial class SingleInstanceService : IDisposable
         {
             // The previous instance crashed; the mutex is now owned by this instance.
             _ownsMutex = true;
-            Debug.WriteLine("Acquired abandoned mutex from crashed instance.");
+            LogAbandonedMutex(_logger);
         }
         catch (UnauthorizedAccessException ex)
         {
             // The mutex exists but cannot be opened: an instance of an older version (default ACL) is running.
-            Debug.WriteLine($"Single-instance mutex is not accessible: {ex.Message}");
+            LogMutexNotAccessible(_logger, ex);
             _ownsMutex = false;
         }
 
@@ -99,7 +102,7 @@ internal sealed partial class SingleInstanceService : IDisposable
             return true;
         }
 
-        Debug.WriteLine("Another instance is already running. Activating it...");
+        LogAnotherInstanceRunning(_logger);
         ActivateRunningInstance();
         return false;
     }
@@ -126,12 +129,12 @@ internal sealed partial class SingleInstanceService : IDisposable
             client.Write(message, 0, message.Length);
             client.Flush();
 
-            Debug.WriteLine("Activation signal sent via named pipe.");
+            LogActivationSent(_logger);
             return true;
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
         {
-            Debug.WriteLine($"Could not send activation signal: {ex.Message}");
+            LogActivationNotSent(_logger, ex);
             return false;
         }
     }
@@ -139,7 +142,7 @@ internal sealed partial class SingleInstanceService : IDisposable
     /// <summary>
     /// Fallback for an instance that does not listen on the pipe (older version). Works only for a visible window.
     /// </summary>
-    private static void ActivateVisibleWindow()
+    private void ActivateVisibleWindow()
     {
         var currentProcessName = Process.GetCurrentProcess().ProcessName;
 
@@ -164,7 +167,7 @@ internal sealed partial class SingleInstanceService : IDisposable
                 }
 
                 SetForegroundWindow(hWnd);
-                Debug.WriteLine($"Activated existing window (PID: {process.Id})");
+                LogActivatedWindow(_logger, process.Id);
                 return;
             }
         }
@@ -208,7 +211,7 @@ internal sealed partial class SingleInstanceService : IDisposable
 
                     if (message == ActivationMessage)
                     {
-                        Debug.WriteLine("Activation signal received.");
+                        LogActivationReceived(_logger);
                         onActivationRequested();
                     }
                 }
@@ -221,7 +224,7 @@ internal sealed partial class SingleInstanceService : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // E.g. the pipe instance still belongs to the instance that is exiting after an elevated restart.
-                Debug.WriteLine($"Error in activation listener: {ex.Message}");
+                LogListenerError(_logger, ex);
 
                 try
                 {
@@ -251,12 +254,12 @@ internal sealed partial class SingleInstanceService : IDisposable
             if (_ownsMutex)
             {
                 _mutex?.ReleaseMutex();
-                Debug.WriteLine("Mutex released.");
+                LogMutexReleased(_logger);
             }
         }
         catch (ApplicationException ex)
         {
-            Debug.WriteLine($"Mutex already released: {ex.Message}");
+            LogMutexAlreadyReleased(_logger, ex);
         }
         finally
         {
@@ -264,4 +267,34 @@ internal sealed partial class SingleInstanceService : IDisposable
             _mutex = null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Acquired the mutex abandoned by a crashed instance")]
+    private static partial void LogAbandonedMutex(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The single-instance mutex is not accessible; assuming another instance runs")]
+    private static partial void LogMutexNotAccessible(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Another instance is already running; activating it")]
+    private static partial void LogAnotherInstanceRunning(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Activation signal sent")]
+    private static partial void LogActivationSent(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not send the activation signal; falling back to the visible window")]
+    private static partial void LogActivationNotSent(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Activated the window of process {ProcessId}")]
+    private static partial void LogActivatedWindow(ILogger logger, int processId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Activation signal received")]
+    private static partial void LogActivationReceived(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Activation listener error; retrying")]
+    private static partial void LogListenerError(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Single-instance mutex released")]
+    private static partial void LogMutexReleased(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Single-instance mutex was already released")]
+    private static partial void LogMutexAlreadyReleased(ILogger logger, Exception exception);
 }

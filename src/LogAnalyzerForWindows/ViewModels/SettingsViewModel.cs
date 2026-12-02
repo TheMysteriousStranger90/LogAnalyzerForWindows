@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Models;
@@ -104,7 +103,6 @@ internal sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
-            Debug.WriteLine($"Error saving settings: {ex.Message}");
             StatusMessage = $"Error saving settings: {ex.Message}";
         }
         finally
@@ -167,12 +165,10 @@ internal sealed partial class SettingsViewModel : ObservableObject
         }
         catch (InvalidOperationException ex)
         {
-            Debug.WriteLine($"SMTP test failed: {ex.Message}");
             StatusMessage = $"SMTP test failed: {ex.Message}";
         }
         catch (IOException ex)
         {
-            Debug.WriteLine($"SMTP test IO error: {ex.Message}");
             StatusMessage = $"Connection error: {ex.Message}";
         }
         finally

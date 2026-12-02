@@ -1,17 +1,11 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
 using LogAnalyzerForWindows.Interfaces;
 using LogAnalyzerForWindows.Mail;
 
 namespace LogAnalyzerForWindows.Services;
 
-internal sealed class EmailService : IEmailService
+internal sealed partial class EmailService(ISettingsService settingsService, ILogger<EmailService> logger) : IEmailService
 {
-    private readonly ISettingsService _settingsService;
-
-    public EmailService(ISettingsService settingsService)
-    {
-        _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
-    }
 
     public async Task SendEmailAsync(
         string recipientName,
@@ -21,11 +15,11 @@ internal sealed class EmailService : IEmailService
         string attachmentPath,
         CancellationToken cancellationToken = default)
     {
-        var smtp = _settingsService.GetSmtpSettings();
+        var smtp = settingsService.GetSmtpSettings();
 
-        if (!_settingsService.IsSmtpConfigured())
+        if (!settingsService.IsSmtpConfigured())
         {
-            Debug.WriteLine("SMTP is not configured. Cannot send email.");
+            LogSmtpNotConfigured(logger);
             throw new InvalidOperationException(
                 "Email service is not configured. Please configure SMTP settings in Settings.");
         }
@@ -43,17 +37,27 @@ internal sealed class EmailService : IEmailService
             await emailSender
                 .SendEmailAsync(recipientName, recipientEmail, subject, body, attachmentPath, cancellationToken)
                 .ConfigureAwait(false);
-            Debug.WriteLine("Email sent successfully.");
+            LogEmailSent(logger);
         }
         catch (InvalidOperationException ex)
         {
-            Debug.WriteLine($"Email sending operation failed: {ex.Message}");
+            LogEmailFailed(logger, ex);
             throw;
         }
         catch (IOException ex)
         {
-            Debug.WriteLine($"IO error in EmailSender: {ex.Message}");
+            LogEmailFailed(logger, ex);
             throw;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Cannot send email: SMTP is not configured")]
+    private static partial void LogSmtpNotConfigured(ILogger logger);
+
+    // No recipient address in the log: it is personal data.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Email sent")]
+    private static partial void LogEmailSent(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending email failed")]
+    private static partial void LogEmailFailed(ILogger logger, Exception exception);
 }

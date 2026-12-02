@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -17,7 +18,7 @@ namespace LogAnalyzerForWindows.Models.Reader;
 /// of the last read event, so nothing is missed or read twice in between.
 /// </remarks>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsEventLogSource : ILogReader
+internal sealed partial class WindowsEventLogSource : ILogReader
 {
     internal const string LevelError = "Error";
     internal const string LevelWarning = "Warning";
@@ -41,9 +42,11 @@ internal sealed class WindowsEventLogSource : ILogReader
     private readonly string _logName;
     private readonly string _level;
     private readonly TimeSpan _period;
+    private readonly ILogger _logger;
 
-    public WindowsEventLogSource(string logName, string level, TimeSpan period)
+    public WindowsEventLogSource(string logName, string level, TimeSpan period, ILogger<WindowsEventLogSource> logger)
     {
+        _logger = logger;
         ArgumentException.ThrowIfNullOrWhiteSpace(logName);
         ArgumentException.ThrowIfNullOrWhiteSpace(level);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(period, TimeSpan.Zero);
@@ -59,10 +62,10 @@ internal sealed class WindowsEventLogSource : ILogReader
     /// <summary>
     /// Names of the classic event logs (Application, System, Security and logs created by applications).
     /// </summary>
-    public static Task<List<string>> GetLogNamesAsync(CancellationToken cancellationToken = default) =>
-        Task.Run(GetLogNames, cancellationToken);
+    public static Task<List<string>> GetLogNamesAsync(ILogger logger, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetLogNames(logger), cancellationToken);
 
-    private static List<string> GetLogNames()
+    private static List<string> GetLogNames(ILogger logger)
     {
         try
         {
@@ -88,7 +91,7 @@ internal sealed class WindowsEventLogSource : ILogReader
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or IOException
                                        or System.Security.SecurityException)
         {
-            Debug.WriteLine($"Cannot list event logs: {ex.Message}");
+            LogCannotListEventLogs(logger, ex);
             return [.. FallbackLogNames];
         }
     }
@@ -143,7 +146,7 @@ internal sealed class WindowsEventLogSource : ILogReader
         {
             if (e.EventException is not null)
             {
-                Debug.WriteLine($"Event log subscription error: {e.EventException.Message}");
+                LogSubscriptionError(_logger, e.EventException);
                 return;
             }
 
@@ -177,7 +180,7 @@ internal sealed class WindowsEventLogSource : ILogReader
         }
     }
 
-    private static (List<LogEntry> Batch, EventBookmark? LastBookmark, bool IsEnd) ReadBatch(
+    private (List<LogEntry> Batch, EventBookmark? LastBookmark, bool IsEnd) ReadBatch(
         EventLogReader reader,
         int maxCount)
     {
@@ -199,7 +202,7 @@ internal sealed class WindowsEventLogSource : ILogReader
         return (batch, lastBookmark, false);
     }
 
-    private static LogEntry ToLogEntry(EventRecord record) => new()
+    private LogEntry ToLogEntry(EventRecord record) => new()
     {
         RecordId = record.RecordId,
         LogName = record.LogName,
@@ -257,7 +260,7 @@ internal sealed class WindowsEventLogSource : ILogReader
         _ => throw new ArgumentException($"Unsupported level: '{level}'.", nameof(level))
     };
 
-    private static string? FormatMessage(EventRecord record)
+    private string? FormatMessage(EventRecord record)
     {
         try
         {
@@ -266,8 +269,17 @@ internal sealed class WindowsEventLogSource : ILogReader
         catch (EventLogException ex)
         {
             // The provider's message resources are missing (e.g. the application was uninstalled).
-            Debug.WriteLine($"Cannot format event {record.Id} from '{record.ProviderName}': {ex.Message}");
+            LogCannotFormatEvent(_logger, record.Id, record.ProviderName, ex);
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Cannot list event logs; using the default list")]
+    private static partial void LogCannotListEventLogs(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Event log subscription error")]
+    private static partial void LogSubscriptionError(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Cannot format event {EventId} from {Provider}")]
+    private static partial void LogCannotFormatEvent(ILogger logger, int eventId, string? provider, Exception exception);
 }
