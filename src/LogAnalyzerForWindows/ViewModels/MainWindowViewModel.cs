@@ -26,6 +26,7 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private readonly ILogRepository _logRepository;
     private readonly ILogStatisticsService _statisticsService;
     private readonly IDatabaseInitializer _databaseInitializer;
+    private readonly IElevationService _elevationService;
     private readonly FileSystemWatcher _folderWatcher;
     private readonly Func<ILogRepository, PaginationViewModel> _paginationViewModelFactory;
 
@@ -169,6 +170,12 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     public ICommand ArchiveLatestFolderCommand { get; }
     public ICommand ExportSessionCommand { get; }
     public ICommand DeleteSessionCommand { get; }
+    public ICommand RestartAsAdministratorCommand { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the application runs with administrator rights (required for the Security log).
+    /// </summary>
+    public bool IsElevated => _elevationService.IsElevated;
 
     public ICommand SendEmailCommand => _sendEmailCommand ??= new AsyncRelayCommand(
         SendEmailAsync,
@@ -251,9 +258,11 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         ILogStatisticsService statisticsService,
         ILogExportService exportService,
         IDatabaseInitializer databaseInitializer,
+        IElevationService elevationService,
         Func<ILogRepository, PaginationViewModel> paginationViewModelFactory)
     {
         _databaseInitializer = databaseInitializer ?? throw new ArgumentNullException(nameof(databaseInitializer));
+        _elevationService = elevationService ?? throw new ArgumentNullException(nameof(elevationService));
         _emailService = emailService ?? throw new ArgumentNullException(nameof(emailService));
         _fileSystemService = fileSystemService ?? throw new ArgumentNullException(nameof(fileSystemService));
         _monitor = monitor ?? throw new ArgumentNullException(nameof(monitor));
@@ -276,20 +285,15 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         ArchiveLatestFolderCommand = new AsyncRelayCommand(ArchiveLogFolderAsync, () => IsFolderExists);
         ExportSessionCommand = new AsyncRelayCommand(ExportSessionLogsAsync, CanExportSession);
         DeleteSessionCommand = new AsyncRelayCommand(DeleteSessionAsync, CanDeleteSession);
+        RestartAsAdministratorCommand = new RelayCommand(RestartAsAdministrator, () => !IsElevated);
         ViewHistoryCommand = new AsyncRelayCommand(ViewHistoryAsync);
         ClearHistoryCommand = new AsyncRelayCommand(ClearOldHistoryAsync, CanClearHistory);
 
-        var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var logPath = Path.Combine(documentsPath, "AzioEventLogAnalyzer");
+        Directory.CreateDirectory(DefaultLogFolderPath);
 
-        if (!Directory.Exists(logPath))
+        // Only the application's own folder (date folders and archives), not the whole Documents tree.
+        _folderWatcher = new FileSystemWatcher(DefaultLogFolderPath)
         {
-            Directory.CreateDirectory(logPath);
-        }
-
-        _folderWatcher = new FileSystemWatcher(documentsPath)
-        {
-            Filter = "AzioEventLogAnalyzer",
             NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName,
             IncludeSubdirectories = true
         };
@@ -297,7 +301,6 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         _folderWatcher.Created += OnLogDirectoryChanged;
         _folderWatcher.Deleted += OnLogDirectoryChanged;
         _folderWatcher.Renamed += OnLogDirectoryChanged;
-        _folderWatcher.Changed += OnLogDirectoryChanged;
 
         try
         {
@@ -564,6 +567,12 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
     private void StartMonitoring()
     {
         if (!CanStartMonitoring()) return;
+
+        if (!IsElevated && string.Equals(SelectedLogSource, SecurityLogName, StringComparison.OrdinalIgnoreCase))
+        {
+            TextBlock = "Reading the Security log requires administrator rights. Use 'Restart as Administrator'.";
+            return;
+        }
 
         IsLoading = true;
         TextBlock = "Starting monitoring...";
@@ -948,6 +957,22 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
         }
     }
 
+    private const string SecurityLogName = "Security";
+
+    private void RestartAsAdministrator()
+    {
+        if (_monitor.IsMonitoring)
+        {
+            StopMonitoring();
+        }
+
+        // On success the application shuts down (App handles ElevatedInstanceStarted).
+        if (!_elevationService.TryRestartElevated())
+        {
+            TextBlock = "Restart as administrator was cancelled.";
+        }
+    }
+
     private void OnLogDirectoryChanged(object sender, FileSystemEventArgs e)
     {
         Dispatcher.UIThread.InvokeAsync(() =>
@@ -1177,7 +1202,6 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
             _folderWatcher.Created -= OnLogDirectoryChanged;
             _folderWatcher.Deleted -= OnLogDirectoryChanged;
             _folderWatcher.Renamed -= OnLogDirectoryChanged;
-            _folderWatcher.Changed -= OnLogDirectoryChanged;
             _folderWatcher.EnableRaisingEvents = false;
             _folderWatcher.Dispose();
 
@@ -1220,7 +1244,6 @@ internal sealed class MainWindowViewModel : ViewModelBase, IAsyncDisposable, IDi
             _folderWatcher.Created -= OnLogDirectoryChanged;
             _folderWatcher.Deleted -= OnLogDirectoryChanged;
             _folderWatcher.Renamed -= OnLogDirectoryChanged;
-            _folderWatcher.Changed -= OnLogDirectoryChanged;
             _folderWatcher.EnableRaisingEvents = false;
             _folderWatcher.Dispose();
 

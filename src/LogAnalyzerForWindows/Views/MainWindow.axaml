@@ -145,6 +145,14 @@
                                     </StackPanel>
                                 </Button>
 
+                                <!-- The app runs with user rights; the Security log needs administrator rights -->
+                                <Button Command="{Binding RestartAsAdministratorCommand}"
+                                        IsVisible="{Binding !IsElevated}"
+                                        Margin="0,5,0,0"
+                                        ToolTip.Tip="Required to read the Security log. Shows a UAC prompt and restarts the application.">
+                                    <TextBlock Text="Restart as Administrator" VerticalAlignment="Center" />
+                                </Button>
+
                                 <Separator Margin="0,10,0,10" />
 
                                 <TextBlock Text="Email" FontWeight="Bold" FontSize="14" />

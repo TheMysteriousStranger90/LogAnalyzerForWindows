@@ -1,6 +1,4 @@
-﻿using System.Diagnostics;
-using System.Runtime.Versioning;
-using System.Security.Principal;
+﻿using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.ReactiveUI;
 using LogAnalyzerForWindows.Services;
@@ -11,82 +9,36 @@ namespace LogAnalyzerForWindows;
 
 internal sealed class Program
 {
-    public static SingleInstanceService? SingleInstance { get; private set; }
-    private static bool IsElevated { get; set; }
+    /// <summary>
+    /// How long an elevated instance waits for the instance that started it to exit.
+    /// </summary>
+    private static readonly TimeSpan ElevatedRestartWait = TimeSpan.FromSeconds(15);
 
+    public static SingleInstanceService? SingleInstance { get; private set; }
+
+    /// <remarks>
+    /// The application starts with the user's rights (app.manifest: asInvoker). Administrator rights are requested
+    /// on demand from the UI. The old "--no-elevate" argument is accepted and ignored for compatibility.
+    /// </remarks>
     [STAThread]
     public static void Main(string[] args)
     {
-        IsElevated = IsRunningAsAdmin();
-
-        if (!IsElevated && !args.Contains("--no-elevate"))
-        {
-            if (TryRestartAsAdmin())
-            {
-                return;
-            }
-        }
+        var isElevatedRestart = args.Contains(ElevationService.AfterElevationArgument, StringComparer.OrdinalIgnoreCase);
 
         SingleInstance = new SingleInstanceService();
 
-        if (!SingleInstance.TryStart())
-        {
-            SingleInstance.Dispose();
-            return;
-        }
-
         try
         {
+            if (!SingleInstance.TryStart(isElevatedRestart ? ElevatedRestartWait : TimeSpan.Zero))
+            {
+                return;
+            }
+
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         finally
         {
             SingleInstance.Dispose();
-        }
-    }
-
-    private static bool IsRunningAsAdmin()
-    {
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            var principal = new WindowsPrincipal(identity);
-            return principal.IsInRole(WindowsBuiltInRole.Administrator);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool TryRestartAsAdmin()
-    {
-        try
-        {
-            var exePath = Environment.ProcessPath;
-            if (string.IsNullOrEmpty(exePath))
-            {
-                return false;
-            }
-
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = exePath,
-                UseShellExecute = true,
-                Verb = "runas",
-                Arguments = string.Join(" ", Environment.GetCommandLineArgs().Skip(1))
-            };
-
-            Process.Start(startInfo);
-            return true;
-        }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
-        {
-            return false;
-        }
-        catch
-        {
-            return false;
         }
     }
 

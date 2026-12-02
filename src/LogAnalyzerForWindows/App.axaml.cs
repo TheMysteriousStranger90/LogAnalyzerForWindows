@@ -53,6 +53,14 @@ internal sealed class App : Application
                 desktop.Shutdown();
             };
 
+            // The elevated instance waits for this one to release the single-instance mutex.
+            var elevationService = _serviceProvider.GetRequiredService<IElevationService>();
+            elevationService.ElevatedInstanceStarted += (_, _) =>
+            {
+                _isShuttingDown = true;
+                desktop.Shutdown();
+            };
+
             if (settings.MinimizeToTray)
             {
                 mainWindow.Closing += (sender, e) =>
@@ -101,6 +109,7 @@ internal sealed class App : Application
         });
 
         services.AddSingleton<IDatabaseInitializer, DatabaseInitializer>();
+        services.AddSingleton<IElevationService, ElevationService>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<ILogRepository, LogRepository>();
         services.AddSingleton<ILogStatisticsService, LogStatisticsService>();
